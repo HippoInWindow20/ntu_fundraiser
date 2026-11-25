@@ -1,0 +1,235 @@
+\documentclass[a4paper, 12pt]{article}
+
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{siunitx}
+\usepackage{listings, lstautogobble}
+\usepackage{pdflscape}
+
+\usepackage{tabularray}
+\UseTblrLibrary{amsmath, siunitx}
+
+\usepackage{tikz}
+
+\author{Group 15\\b13705017 Chiu Chin-Yu,\\b13705045 Yeh Chang I,\\b13705053 Hsu Chin-Cheng}
+\title{\textbf{115-1 Database Management\\Term Project Proposal}}
+
+\begin{document}
+    \maketitle
+
+    \section{System overview}
+    Students from NTU all have their own dreams. 
+    It could be a dream from childhood, 
+    such as going to Houston to try a spacesuit, 
+    or creating art while traveling around the globe. 
+    These students form teams, groups, and organizations on campus, 
+    each chasing their wonderful dreams. 
+    In general, the university is in full support of the students, 
+    and would like to find a way to support all these dreams. 
+    However, traditional supports for these students are usually programs with limited funding and come with various restrictions. 
+    In light of this fact, we would like to propose a crowdfunding platform, 
+    NTU Fundraiser (stylized as NTU FUN), to help students fulfill their dreams. 
+
+    For students creating their own startups, 
+    NTU FUN connects them directly with users. 
+    Traditional seed accelerators connect consultants and venture capitals,
+    but seldom do they bridge the students with their intended target audience. 
+    For more whimsical dreams, like witnessing the Berlin wall, 
+    crowdfunding from NTU FUN could also provide plenty of assistance.
+
+    Although crowdfunding exists in Taiwan, 
+    most users on public crowdfunding platforms are looking for investment opportunities,
+    and would only support projects that are likely to bring returns,
+    or successfully produce a product.
+    There are significantly few people that would donate to students for their dreams except for charity purposes. 
+    Meanwhile, organizing these crowdfunding rewards (e.g. manufacturing stickers, banners, etc.) is also a burden for the organizers. 
+
+    To solve these problems, our crowdfunding platform NTU FUN would be slightly different from those existing. 
+    In the beginning of a semester, the university would top up 1000 NTD's worth of credit to each student's platform account. 
+    This reduces the cost of crowdfunding supporters,
+    and encourages students to organize fundraisers in support of a goal. 
+    Considering that there is no cost to supporters, 
+    they would be more likely to simply support a dream, 
+    rather than expecting to receive a product or merchandise. 
+    As for the remainder of the functions, 
+    they would be similar to the common crowdfunding platforms. 
+
+
+    \section{System analysis}
+    \subsection{Overview}
+    The system user group consists of fundraiser organizers and supporters, 
+    alongside the system administrators.
+    Organizers can create fundraisers on the platform,
+    setting goals, milestones, and supporter tiers to attract donations.
+    Supporters can browse the available fundraisers and donate to ones of interest.
+    System administrators are given tools to manage and regulate fundraisers and the community.
+
+    \subsection{Main feature: Fundraisers}
+    Registered users can establish fundraisers for each event.
+    A fundraiser features a title, description text, and images.
+    An optional end date may be specified.
+    Fundraising goals is specified using milestones.
+    Supporters making varying levels of donations can be promised benefits or returns based on donation levels, via setting up supporter tiers.
+    Periodical updates can be provided to supporters via posts.
+    The fundraiser creator can appoint other users as fundraiser staff,
+    assigning roles with varying degrees of permissions,
+    to assist in managing the fundraiser.
+
+    \subsection{Functionalities and user permissions}
+    \subsubsection{General users}
+    Users have access to the following general features:
+    \begin{description}
+        \item[Create account]
+        User may create and access an account via their NTU account.
+        Certain information will be required for identity verification.
+        \item[Account management]
+        User may modify their account information or delete their account.
+        \item[Credit wallet management]
+        User have access to a credit wallet that can be replenished via credit card.
+        Credits cannot be exchanged for cash.
+        User may perform top-ups, query credit history, and query top-up history.
+        \item[Browse fundraisers]
+        User may browse, view, and search for fundraisers, including those that are ongoing or have ended.
+        This includes all fundraiser posts and supporter comments.
+        \item[Start fundraiser]
+        User may start a new fundraiser.
+        \item[Support fundraiser]
+        Users may support a fundraiser via expending credits.
+    \end{description}
+
+    \subsubsection{Fundraiser organizer}
+    A user that starts a fundraiser becomes a fundraiser organizer.
+    Users may start multiple fundraisers.
+    A fundraiser organizer have access to the following features:
+    \begin{description}
+        \item[General management]
+        User may modify the fundraiser title, description, and images.
+        \item[Tiers and milestones]
+        User may set supporter tiers and fundraiser milestones.
+        Each tier/milestone has a name, a description, and a goal amount.
+        Milestones are total donation goals.
+        Tiers are single user donation levels.
+        \item[Create and manage posts]
+        User may create posts under the fundraiser,
+        for providing updates to supporters.
+        User may edit or delete posts.
+        \item[Appoint staff]
+        User may appoint one or multiple other users as fundraiser staff.
+        Staff have limited privileges to assist in managing fundraisers.
+    \end{description}
+    
+    \subsubsection{Fundraiser supporters}
+    A user that makes a donation to a fundraiser becomes a fundraiser supporter to the specific fundraiser.
+    Users may donate to multiple fundraisers, 
+    or donate multiple times to the same fundraiser.
+    A fundraiser supporter have access to the following features:
+    \begin{description}
+        \item[Query donation history]
+        User may query their complete donation history to any of the supported fundraisers.
+        \item[Comments]
+        User may leave comments or reply to other comments under the supported fundraiser,
+        as well as under posts from the supported fundraiser.
+        User may modify or delete their own comments.
+        \item[Reach supporter tiers]
+        User may reach supporter tiers set by the supported fundraiser.
+        A tier is considered reached when the total amount donated to the fundraiser by the user exceeds the tier threshold.
+        \item[Report fundraisers]
+        User may report fundraisers that are suspected to be run in bad faith to the administrators.
+        Reports submitted will be reviewed,
+        and action will be taken at the discretion of the administrators.
+    \end{description}
+
+    \subsubsection{System administrator}
+    System administrators maintain the overall content on the platform. 
+    Including revoking user access, removing problematic fundraiser submission based on reports, 
+    as well as marking the \texttt{STATUS} column of the respective entities to filter data out from public access.
+
+
+
+
+
+
+    \section{System design}
+
+    \subsection{ER Diagram}
+    Figure \ref{fig:er-diagram} is the ER diagram of the system.
+    The center of our service is \texttt{USER}. 
+    Each \texttt{USER} can raise \texttt{FUNDRAISER}. 
+    Each Fundraiser can consist of multiple \texttt{MILESTONE}. 
+    Each milestone has a goal amount. 
+    A \texttt{FUNDRAISER} can set \texttt{TIER} for different donation amounts. 
+    A fundraiser can also have \texttt{POST} for status updates. 
+    Each \texttt{POST} (or under the main \texttt{FUNDRAISER} itself) can contain \texttt{COMMENT} (and replies to the comments). 
+    Multiple \texttt{USER} can manage the same \texttt{FUNDRAISER} with various privileges defined by the role attribute.
+    To make a \texttt{DONATION}, \texttt{USER} first \texttt{TOPUP} their account balance, 
+    and the \texttt{DONATION} deducts money from the account balance.
+    If a \texttt{FUNDRAISER} is suspected to be run in bad faith, 
+    \texttt{USER} can \texttt{REPORT} the fundraiser.
+
+    
+    \begin{landscape}
+    \begin{figure}[htbp]
+        \centering
+        \includegraphics[width=\linewidth]{assets/er-diagram.pdf}
+        \caption{ER diagram of the database}
+        \label{fig:er-diagram}
+    \end{figure}
+    \end{landscape}
+
+    \subsection{Relational Database Schema}
+    Figure \ref{fig:relational-schema} shows the relational database schema for the system.
+    The real entities of our relational database schema consists of a total of seven entities: \texttt{USER}, 
+    \texttt{FUNDRAISER}, \texttt{POST}, \texttt{COMMENT\_POST}, \texttt{COMMENT\_FUNDRAISER}, 
+    \texttt{DONATION} and \texttt{REPORT}.
+    Some relations are created due to multi-value attributes. 
+    A \texttt{FUNDRAISER} can include multiple images in the relation \texttt{FUNDRAISER\_IMAGE}, 
+    and multiple users can manage the fundraiser with different access levels with \texttt{FUNDRAISER\_STAFF}. 
+    \texttt{MILESTONE} and \texttt{TIER} are extracted to separate entities due to being multi-valued. 
+    \texttt{TOPUP} is an independent transactional table that stores top-up records. 
+    \texttt{TRANSACTION\_EVENT} list the actual details and results that are returned from the payment processor,
+    from processing each transaction.
+    This relation is not present in the ER diagram;
+    rather, it is created for the purpose of interfacing with the payment processor.
+
+    \begin{figure}[htbp]
+        \centering
+        \includegraphics[width=\linewidth]{assets/relational-schema.pdf}
+        \caption{Relational Database Schema of the system.}
+        \label{fig:relational-schema}
+    \end{figure}   
+
+    \subsection{Data Dictionary}
+    Appendix 1 shows the data dictionary of the system.
+    Within the data dictionary we define the attribute meanings of the relational schema.
+
+    \subsection{Normalization analysis}
+    To minimize data redundancy and maintain a clear database structure,
+    we examine the database through the lens of normalization.
+
+    The schema satisfies 1NF. 
+    The only multi-valued attribute in the schema is the \texttt{images} attribute under the relation \texttt{FUNDRAISER}.
+    The attribute is isolated into the relation \texttt{FUNDRAISER\_IMAGE},
+    resolving the violation.
+
+    2NF requires that the left-hand-side of all functional dependencies be a superkey.
+    3NF requires that no transitional dependencies exist.
+    4NF requires that independent attributes be put in distinct relations.
+    All are satisfied under the current schema.
+
+    Certain derived attributes are introduced to reduce computation time for certain queries.
+    For example, the \texttt{status} attribute in the relation \texttt{MILESTONE} and the \texttt{amount\_raised} attribute in the relation \texttt{FUNDRAISER}. 
+    Milestones depend on the total amount raised to determine if goals are reached,
+    while the total amount raised itself is an element displayed on the user interface.
+    Calculating the total amount raised from the donation history for such frequent queries would be computational expensive,
+    hence we introduce the derived attributes.
+    The attributes would need to be maintained,
+    and brings along synchronization issues and maintenance overhead.
+    Though, considering the potential gains in efficiency,
+    and that both are noncritical display elements,
+    we judge that the pros outweigh the cons.
+
+\end{document}
