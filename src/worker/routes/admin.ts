@@ -93,7 +93,7 @@ export const admin = new Hono<AppEnv>()
     },
   )
 
-  // ---- semester credit grant: every active student gets `amount` credits in one transaction ----
+  // ---- semester credit grant: every active, verified student gets `amount` credits in one transaction ----
   .post(
     "/grants",
     zValidator("json", z.object({ amount: z.number().int().positive().max(10_000), force: z.boolean().default(false) })),
@@ -112,7 +112,8 @@ export const admin = new Hono<AppEnv>()
         const { rowCount } = await db.query(
           `WITH g AS (
              INSERT INTO topup (user_id, amount, status, type)
-             SELECT id, $1, 'S', 'G' FROM users WHERE status = 'A' AND role = 'user'
+             SELECT id, $1, 'S', 'G' FROM users
+             WHERE status = 'A' AND role = 'user' AND email_verified AND NOT banned
              RETURNING user_id
            )
            UPDATE users u SET account_balance = u.account_balance + $1 FROM g WHERE u.id = g.user_id`,

@@ -64,8 +64,9 @@ async function handleCallback(c: Context<AppEnv>, eventType: "notify" | "return"
   if (info.MerID && info.MerID !== c.env.PAYUNI_MER_ID) fail(400, "MerID mismatch");
   const orderId = orderIdFromMerTradeNo(info.MerTradeNo ?? "") ?? fail(400, "unknown MerTradeNo");
   const amount = Number(info.TradeAmt ?? 0);
-  // Status SUCCESS = the API call succeeded; TradeStatus 1 = paid, 0 = awaiting payment (e.g. ATM), others = failed/cancelled.
-  const tradeStatus = info.TradeStatus ?? (info.Status === "SUCCESS" ? "1" : "2");
+  // Status SUCCESS only means the API call succeeded. Payment is confirmed by TradeStatus:
+  // 1 = paid, 0 = awaiting payment (e.g. ATM), anything else or missing = not paid.
+  const tradeStatus = info.TradeStatus ?? "";
   const ok = info.Status === "SUCCESS" && tradeStatus === "1";
 
   return withTx(c, async (db) => {
@@ -80,17 +81,25 @@ async function handleCallback(c: Context<AppEnv>, eventType: "notify" | "return"
       [orderId, eventType, (info.TradeNo ?? "").slice(0, 25), amount, ok ? "S" : "F"],
     );
     if (ok && amount === order.amount) {
-      const credited = await db.query("UPDATE topup SET status = 'S' WHERE order_id = $1 AND status = 'P' RETURNING order_id", [orderId]);
+      // A confirmed payment wins over an earlier failure report (callbacks can arrive out of
+      // order, and a customer may retry on the payment page). Only the transition into S credits,
+      // so replays and the second of notify/return add nothing.
+      const credited = await db.query(
+        "UPDATE topup SET status = 'S' WHERE order_id = $1 AND status IN ('P', 'F') RETURNING order_id",
+        [orderId],
+      );
       if (credited.rowCount) {
         await db.query("UPDATE users SET account_balance = account_balance + $2 WHERE id = $1", [order.user_id, order.amount]);
       }
       return { orderId, status: "S" };
     }
-    if (!ok && tradeStatus !== "0") {
-      await db.query("UPDATE topup SET status = 'F' WHERE order_id = $1 AND status = 'P'", [orderId]);
-      return { orderId, status: "F" };
-    }
-    return { orderId, status: "P" };
+    // A failure never downgrades an order that was already paid; report its actual state.
+    const next = ok ? "F" /* paid, but the amount does not match the order */ : tradeStatus === "0" ? "P" : "F";
+    const { rows: updated } = await db.query<{ status: "P" | "S" | "F" }>(
+      "UPDATE topup SET status = CASE WHEN status = 'S' THEN 'S' ELSE $2 END WHERE order_id = $1 RETURNING status",
+      [orderId, next],
+    );
+    return { orderId, status: updated[0]!.status };
   });
 }
 

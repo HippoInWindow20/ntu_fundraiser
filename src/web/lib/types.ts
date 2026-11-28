@@ -32,7 +32,8 @@ export interface StaffMember {
   user_id: number;
   role: "admin" | "staff";
   display_name: string;
-  student_id: string;
+  /** Only returned to the fundraiser's staff and platform admins. */
+  student_id?: string;
 }
 
 export interface FundraiserDetail {
@@ -83,6 +84,7 @@ export interface Me {
   lname: string;
   display_name: string;
   email: string;
+  email_verified: boolean;
   tel_no: string;
   pfp_url: string | null;
   account_balance: number;

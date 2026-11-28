@@ -37,8 +37,15 @@ const FLUSH_DELAY_MS = 2000;
 
 export class EventSink extends DurableObject<Env> {
   private client?: MongoClient;
-  private buffer: BehaviorEvent[] = [];
   private indexesReady = false;
+  private flushing?: Promise<void>;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Pending events live in the object's own SQLite storage until MongoDB has them, so an
+    // eviction or restart between log() and the flush alarm loses nothing.
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS pending (id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL)");
+  }
 
   private async db() {
     if (!this.client) {
@@ -68,9 +75,13 @@ export class EventSink extends DurableObject<Env> {
     await c?.close().catch(() => {});
   }
 
+  private pendingCount() {
+    return this.ctx.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM pending").one().n;
+  }
+
   async log(event: BehaviorEvent) {
-    this.buffer.push(event);
-    if (this.buffer.length >= FLUSH_SIZE) {
+    this.ctx.storage.sql.exec("INSERT INTO pending (event) VALUES (?)", JSON.stringify(event));
+    if (this.pendingCount() >= FLUSH_SIZE) {
       await this.flush();
     } else if ((await this.ctx.storage.getAlarm()) === null) {
       await this.ctx.storage.setAlarm(Date.now() + FLUSH_DELAY_MS);
@@ -81,22 +92,37 @@ export class EventSink extends DurableObject<Env> {
     await this.flush();
   }
 
-  async flush() {
-    if (this.buffer.length === 0) return;
-    const batch = this.buffer;
-    this.buffer = [];
-    try {
-      const db = await this.db();
-      for (const type of ["view", "search"] as const) {
-        const docs = batch.filter((e) => e.type === type).map(({ type: _, ...doc }) => doc);
-        if (docs.length) await db.collection(COLLECTION[type]).insertMany(docs, { ordered: false });
+  /** Moves pending events to MongoDB; concurrent callers share one run. */
+  flush(): Promise<void> {
+    this.flushing ??= this.drain().finally(() => (this.flushing = undefined));
+    return this.flushing;
+  }
+
+  private async drain() {
+    for (;;) {
+      const rows = this.ctx.storage.sql
+        .exec<{ id: number; event: string }>("SELECT id, event FROM pending ORDER BY id LIMIT 500")
+        .toArray();
+      if (rows.length === 0) return;
+      const batch = rows.map((r) => {
+        const e = JSON.parse(r.event) as BehaviorEvent;
+        return { ...e, ts: new Date(e.ts) };
+      });
+      try {
+        const db = await this.db();
+        for (const type of ["view", "search"] as const) {
+          const docs = batch.filter((e) => e.type === type).map(({ type: _, ...doc }) => doc);
+          if (docs.length) await db.collection(COLLECTION[type]).insertMany(docs, { ordered: false });
+        }
+      } catch (err) {
+        console.error("EventSink flush failed", err);
+        await this.reset();
+        // Keep the events for the next attempt, but cap the backlog while MongoDB is unreachable.
+        this.ctx.storage.sql.exec("DELETE FROM pending WHERE id <= (SELECT MAX(id) FROM pending) - 50000");
+        await this.ctx.storage.setAlarm(Date.now() + 10_000);
+        return;
       }
-    } catch (err) {
-      console.error("EventSink flush failed", err);
-      await this.reset();
-      // Keep the events for the next attempt, but don't grow without bound while Mongo is down.
-      this.buffer = [...batch, ...this.buffer].slice(-1000);
-      await this.ctx.storage.setAlarm(Date.now() + 10_000);
+      this.ctx.storage.sql.exec("DELETE FROM pending WHERE id <= ?", rows.at(-1)!.id);
     }
   }
 

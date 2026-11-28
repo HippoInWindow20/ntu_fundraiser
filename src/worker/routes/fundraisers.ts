@@ -4,7 +4,7 @@ import type { PoolClient as Client } from "pg";
 import { z } from "zod";
 import { withTx } from "../db";
 import type { AppEnv } from "../types";
-import { browserSession, fail, idParam, logEvent, requireStaff, requireUser, staffRole } from "../util";
+import { browserSession, fail, idParam, logEvent, requireStaff, requireUser, requireVisibleFundraiser, staffRole } from "../util";
 
 const imageList = z.array(z.url().max(200)).max(20);
 const milestoneList = z
@@ -192,12 +192,14 @@ export const fundraisers = new Hono<AppEnv>()
       });
     }
 
+    // Student IDs identify accounts (they are staff lookup keys); only managers see them.
+    const canManage = !!myRole || user?.role === "admin";
     return c.json({
       ...f,
       images: images.rows,
       milestones: milestones.rows,
       tiers: tiers.rows,
-      staff: staff.rows,
+      staff: canManage ? staff.rows : staff.rows.map(({ student_id: _, ...s }) => s),
       me: user ? { totalDonated: myTotal, tier: myTier, role: myRole } : null,
     });
   })
@@ -237,18 +239,20 @@ export const fundraisers = new Hono<AppEnv>()
       const id = idParam(c);
       await requireStaff(c, id, "admin");
       const { identifier, role } = c.req.valid("json");
-      const db = await c.var.db();
-      const { rows } = await db.query<{ id: number }>(
-        "SELECT id FROM users WHERE (lower(email) = lower($1) OR student_id = lower($1)) AND status = 'A'",
-        [identifier],
-      );
-      const target = rows[0];
-      if (!target) return fail(404, "找不到此使用者（請輸入 Email 或學號）");
-      await db.query(
-        `INSERT INTO fundraiser_staff (user_id, fundraiser_id, role) VALUES ($1, $2, $3)
-         ON CONFLICT (user_id, fundraiser_id) DO UPDATE SET role = EXCLUDED.role`,
-        [target.id, id, role],
-      );
+      await withTx(c, async (db) => {
+        await lockFundraiser(db, id);
+        const { rows } = await db.query<{ id: number }>(
+          "SELECT id FROM users WHERE (lower(email) = lower($1) OR student_id = lower($1)) AND status = 'A'",
+          [identifier],
+        );
+        const target = rows[0] ?? fail(404, "找不到此使用者（請輸入 Email 或學號）");
+        await db.query(
+          `INSERT INTO fundraiser_staff (user_id, fundraiser_id, role) VALUES ($1, $2, $3)
+           ON CONFLICT (user_id, fundraiser_id) DO UPDATE SET role = EXCLUDED.role`,
+          [target.id, id, role],
+        );
+        await requireAnAdmin(db, id); // e.g. the only admin demoting themselves
+      });
       return c.json({ ok: true });
     },
   )
@@ -258,10 +262,9 @@ export const fundraisers = new Hono<AppEnv>()
     const userId = idParam(c, "userId");
     await requireStaff(c, id, "admin");
     await withTx(c, async (db) => {
+      await lockFundraiser(db, id);
       await db.query("DELETE FROM fundraiser_staff WHERE fundraiser_id = $1 AND user_id = $2", [id, userId]);
-      // Every fundraiser keeps at least one admin.
-      const { rows } = await db.query("SELECT 1 FROM fundraiser_staff WHERE fundraiser_id = $1 AND role = 'admin' LIMIT 1", [id]);
-      if (!rows.length) fail(409, "募資活動至少需要一位管理者");
+      await requireAnAdmin(db, id);
     });
     return c.json({ ok: true });
   })
@@ -276,7 +279,9 @@ export const fundraisers = new Hono<AppEnv>()
          SELECT user_id, SUM(amount)::int AS total, COUNT(*)::int AS times, MAX(created_at) AS last_at
          FROM donation WHERE fundraiser_id = $1 AND status = 'S' GROUP BY user_id
        )
-       SELECT t.*, u.display_name, u.student_id, u.email,
+       SELECT t.*, u.display_name,
+              CASE WHEN u.status = 'A' THEN u.student_id END AS student_id,
+              CASE WHEN u.status = 'A' THEN u.email END AS email,
               (SELECT name FROM tier WHERE fundraiser_id = $1 AND min_amount <= t.total ORDER BY min_amount DESC LIMIT 1) AS tier_name
        FROM totals t JOIN users u ON u.id = t.user_id
        ORDER BY t.total DESC`,
@@ -289,6 +294,7 @@ export const fundraisers = new Hono<AppEnv>()
   .get("/:id/donations", async (c) => {
     const id = idParam(c);
     const db = await c.var.db();
+    await requireVisibleFundraiser(c, id);
     const { rows } = await db.query(
       `SELECT d.donation_id, d.amount, d.created_at, u.display_name
        FROM donation d JOIN users u ON u.id = d.user_id
@@ -355,6 +361,7 @@ export const fundraisers = new Hono<AppEnv>()
       const id = idParam(c);
       const { title, content } = c.req.valid("json");
       const db = await c.var.db();
+      await requireVisibleFundraiser(c, id);
       await requireSupporterOrStaff(db, user.id, id);
       await db.query("INSERT INTO report (user_id, fundraiser_id, title, content) VALUES ($1, $2, $3, $4)", [
         user.id,
@@ -365,6 +372,20 @@ export const fundraisers = new Hono<AppEnv>()
       return c.json({ ok: true }, 201);
     },
   );
+
+/**
+ * Staff changes lock the fundraiser row first, so two concurrent changes (e.g. two admins
+ * removing each other) are serialized and the "at least one admin" check sees the other's result.
+ */
+async function lockFundraiser(db: Client, fundraiserId: number) {
+  const { rows } = await db.query("SELECT 1 FROM fundraiser WHERE fundraiser_id = $1 FOR UPDATE", [fundraiserId]);
+  if (!rows.length) fail(404, "找不到募資活動");
+}
+
+async function requireAnAdmin(db: Client, fundraiserId: number) {
+  const { rows } = await db.query("SELECT 1 FROM fundraiser_staff WHERE fundraiser_id = $1 AND role = 'admin' LIMIT 1", [fundraiserId]);
+  if (!rows.length) fail(409, "募資活動至少需要一位負責人");
+}
 
 /** Commenting and reporting are for supporters (anyone who donated) and the fundraiser's staff. */
 export async function requireSupporterOrStaff(db: Client, userId: number, fundraiserId: number) {

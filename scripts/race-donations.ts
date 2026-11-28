@@ -15,15 +15,15 @@ const db = new pg.Client({ connectionString: DATABASE_URL });
 await db.connect();
 
 async function newUser(tag: string) {
-  const n = randomInt(10000, 99999);
+  const studentId = `b12${randomInt(100, 999)}${randomInt(100, 999)}`;
   const res = await fetch(`${APP_URL}/api/auth/sign-up/email`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: APP_URL },
     body: JSON.stringify({
-      email: `race-${tag}-${n}@ntu.edu.tw`,
+      email: `${studentId}@ntu.edu.tw`,
       password: "password123",
       name: `race ${tag}`,
-      studentId: `b12${randomInt(100, 999)}${randomInt(100, 999)}`,
+      studentId,
       fname: tag,
       lname: "race",
       telNo: "0900000000",

@@ -3,7 +3,7 @@ import { APIError } from "better-auth/api";
 import { admin } from "better-auth/plugins";
 import { createMiddleware } from "hono/factory";
 import type { Pool } from "pg";
-import { STUDENT_ID_RE } from "../shared/validation";
+import { STUDENT_ID_RE, ntuEmail } from "../shared/validation";
 import { hashPassword, verifyPassword } from "../shared/password";
 import type { AppEnv, SessionUser } from "./types";
 
@@ -17,6 +17,13 @@ function createAuth(env: Env, pool: Pool) {
       enabled: true,
       minPasswordLength: 8,
       password: { hash: (p) => hashPassword(p), verify: verifyPassword },
+    },
+    // Owning <student id>@ntu.edu.tw is the proof of being that student (NTU SSO is not available
+    // to us). Unverified accounts can use the platform but get no semester grant.
+    emailVerification: {
+      sendOnSignUp: true,
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: async ({ user, url }) => sendVerificationEmail(env, user.email, url),
     },
     // Map better-auth's models onto the proposal's snake_case schema (sql/001_schema.sql).
     user: {
@@ -46,7 +53,8 @@ function createAuth(env: Env, pool: Pool) {
         createdAt: "created_at",
         updatedAt: "updated_at",
       },
-      cookieCache: { enabled: true, maxAge: 60 },
+      // No cookie cache: every request re-reads the session, so deleting, banning or signing
+      // out takes effect immediately.
     },
     account: {
       fields: {
@@ -73,6 +81,9 @@ function createAuth(env: Env, pool: Pool) {
             const studentId = String((user as { studentId?: unknown }).studentId ?? "").toLowerCase();
             if (!STUDENT_ID_RE.test(studentId)) {
               throw new APIError("BAD_REQUEST", { message: "學號格式不正確" });
+            }
+            if (user.email.toLowerCase() !== ntuEmail(studentId)) {
+              throw new APIError("BAD_REQUEST", { message: `請使用臺大信箱 ${ntuEmail(studentId)} 註冊` });
             }
             return { data: { ...user, studentId } };
           },
@@ -103,6 +114,29 @@ function createAuth(env: Env, pool: Pool) {
 export type Auth = ReturnType<typeof createAuth>;
 
 /**
+ * Sends the verification link through Resend when RESEND_API_KEY is configured; otherwise
+ * (local development) prints it to the Worker log so it can be opened by hand.
+ */
+async function sendVerificationEmail(env: Env, to: string, url: string) {
+  const key = (env as { RESEND_API_KEY?: string }).RESEND_API_KEY;
+  if (!key) {
+    console.log(`[email verification] ${to}: ${url}`);
+    return;
+  }
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      from: (env as { MAIL_FROM?: string }).MAIL_FROM ?? "NTU FUN <noreply@ntufun.tw>",
+      to,
+      subject: "NTU FUN 信箱驗證",
+      html: `<p>請點擊以下連結完成 NTU FUN 帳號驗證，驗證後即可領取學期點數：</p><p><a href="${url}">${url}</a></p>`,
+    }),
+  });
+  if (!res.ok) console.error("verification email failed", res.status, await res.text());
+}
+
+/**
  * better-auth needs bindings, which only exist per request, so the instance is created per
  * request on the request's pool (see db.ts). The pool has more than one connection because
  * the session hook above queries while better-auth may be holding one in a transaction.
@@ -125,6 +159,7 @@ function toSessionUser(u: Record<string, unknown>): SessionUser {
     email: String(u.email),
     name: String(u.name),
     role: u.role === "admin" ? "admin" : "user",
+    emailVerified: u.emailVerified === true,
     status: u.status === "D" ? "D" : "A",
   };
 }

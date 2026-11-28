@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { signIn, signUp } from "@/lib/auth-client";
-import { STUDENT_ID_RE } from "../../shared/validation";
+import { STUDENT_ID_RE, ntuEmail } from "../../shared/validation";
 
 function AuthCard({ title, description, children, footer }: { title: string; description: string; children: ReactNode; footer: ReactNode }) {
   return (
@@ -50,7 +50,7 @@ export function SignIn() {
   return (
     <AuthCard
       title="登入 NTU FUN"
-      description="使用註冊時的 Email 與密碼登入"
+      description="使用臺大信箱（學號@ntu.edu.tw）與密碼登入"
       footer={
         <span>
           還沒有帳號？<Link to="/sign-up" className="text-foreground underline">註冊</Link>
@@ -79,7 +79,8 @@ export function SignUp() {
     if (!STUDENT_ID_RE.test(studentId)) return toast.error("學號格式不正確，例如 b13705017");
     setPending(true);
     const { error } = await signUp.email({
-      email: f.email!,
+      email: ntuEmail(studentId),
+      callbackURL: "/wallet?verified=1",
       password: f.password!,
       name: f.displayName!,
       studentId,
@@ -89,14 +90,14 @@ export function SignUp() {
     });
     setPending(false);
     if (error) return toast.error(error.message ?? "註冊失敗");
-    toast.success("註冊成功，歡迎加入 NTU FUN！");
+    toast.success(`註冊成功！驗證信已寄到 ${ntuEmail(studentId)}，完成驗證後即可領取學期點數`);
     qc.invalidateQueries();
     navigate("/");
   };
   return (
     <AuthCard
       title="註冊帳號"
-      description="以臺大學生身分加入，學號與聯絡資料用於身分驗證"
+      description="以臺大學生身分加入，透過臺大信箱驗證身分"
       footer={
         <span>
           已經有帳號？<Link to="/sign-in" className="text-foreground underline">登入</Link>
@@ -108,9 +109,11 @@ export function SignUp() {
           <Field id="lname" label="姓" maxLength={100} autoComplete="family-name" />
           <Field id="fname" label="名" maxLength={100} autoComplete="given-name" />
         </div>
-        <Field id="studentId" label="學號" placeholder="b13705017" maxLength={9} />
+        <div className="space-y-1.5">
+          <Field id="studentId" label="學號" placeholder="b13705017" maxLength={9} />
+          <p className="text-xs text-muted-foreground">帳號 Email 為「學號@ntu.edu.tw」，我們會寄送驗證信到你的臺大信箱。</p>
+        </div>
         <Field id="displayName" label="顯示名稱" maxLength={50} autoComplete="nickname" />
-        <Field id="email" label="Email" type="email" autoComplete="email" />
         <Field id="telNo" label="電話" type="tel" maxLength={20} autoComplete="tel" />
         <Field id="password" label="密碼（至少 8 碼）" type="password" minLength={8} autoComplete="new-password" />
         <Button type="submit" className="w-full" disabled={pending}>

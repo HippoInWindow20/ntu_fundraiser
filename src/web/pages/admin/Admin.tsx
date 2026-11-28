@@ -242,7 +242,7 @@ function Grants() {
     <Card className="max-w-lg">
       <CardHeader>
         <CardTitle>學期點數發放</CardTitle>
-        <CardDescription>為所有啟用中的學生帳號加值，並在儲值紀錄中留下「學期發放」紀錄。整批在單一交易中完成。</CardDescription>
+        <CardDescription>為所有已驗證臺大信箱、未停權的學生帳號加值，並在儲值紀錄中留下「學期發放」紀錄。整批在單一交易中完成。</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="space-y-1.5">

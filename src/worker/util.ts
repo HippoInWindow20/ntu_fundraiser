@@ -46,6 +46,14 @@ export async function requireStaff(c: Context<AppEnv>, fundraiserId: number, nee
   return user;
 }
 
+/** 404 for fundraisers that don't exist or were removed (status D), except for platform admins. */
+export async function requireVisibleFundraiser(c: Context<AppEnv>, fundraiserId: number) {
+  const db = await c.var.db();
+  const { rows } = await db.query<{ status: string }>("SELECT status FROM fundraiser WHERE fundraiser_id = $1", [fundraiserId]);
+  const status = rows[0]?.status;
+  if (!status || (status === "D" && c.var.user?.role !== "admin")) fail(404, "找不到募資活動");
+}
+
 /** Anonymous per-browser id, so behavior events can count unique viewers without an account. */
 export function browserSession(c: Context<AppEnv>) {
   let sid = getCookie(c, "ntufun_sid");

@@ -6,6 +6,7 @@ export interface SessionUser {
   email: string;
   name: string;
   role: "user" | "admin";
+  emailVerified: boolean;
   status: "A" | "D";
 }
 

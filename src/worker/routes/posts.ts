@@ -1,8 +1,8 @@
 import { zValidator } from "@hono/zod-validator";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../types";
-import { fail, idParam, requireStaff, requireUser, staffRole } from "../util";
+import { fail, idParam, requireStaff, requireUser, requireVisibleFundraiser, staffRole } from "../util";
 import { requireSupporterOrStaff } from "./fundraisers";
 
 const postBody = z.object({ title: z.string().trim().min(1).max(100), content: z.string().trim().min(1).max(1000) });
@@ -27,9 +27,13 @@ const commentSelect = (kind: CommentKind) => `
   WHERE c.${COMMENT[kind].parent} = $1
   ORDER BY c.created_at`;
 
-async function fundraiserOfPost(db: Awaited<ReturnType<AppEnv["Variables"]["db"]>>, postId: number) {
+/** The fundraiser a visible post belongs to; 404 if the post or its fundraiser was removed. */
+async function fundraiserOfPost(c: Context<AppEnv>, postId: number) {
+  const db = await c.var.db();
   const { rows } = await db.query<{ fundraiser_id: number }>("SELECT fundraiser_id FROM post WHERE post_id = $1 AND status = 'A'", [postId]);
-  return rows[0]?.fundraiser_id ?? fail(404, "找不到貼文");
+  const fundraiserId = rows[0]?.fundraiser_id ?? fail(404, "找不到貼文");
+  await requireVisibleFundraiser(c, fundraiserId);
+  return fundraiserId;
 }
 
 /** Routes nested under /api/fundraisers/:id */
@@ -37,6 +41,7 @@ export const fundraiserPosts = new Hono<AppEnv>()
   .get("/:id/posts", async (c) => {
     const id = idParam(c);
     const db = await c.var.db();
+    await requireVisibleFundraiser(c, id);
     const { rows } = await db.query(
       `SELECT p.post_id, p.title, p.content, p.created_at, p.last_modified_at, u.display_name AS creator_name,
               (SELECT COUNT(*) FROM comment_post cp WHERE cp.post_id = p.post_id AND cp.status = 'A')::int AS comment_count
@@ -59,8 +64,10 @@ export const fundraiserPosts = new Hono<AppEnv>()
     return c.json({ postId: rows[0].post_id }, 201);
   })
   .get("/:id/comments", async (c) => {
+    const id = idParam(c);
     const db = await c.var.db();
-    const { rows } = await db.query(commentSelect("fundraiser"), [idParam(c)]);
+    await requireVisibleFundraiser(c, id);
+    const { rows } = await db.query(commentSelect("fundraiser"), [id]);
     return c.json(rows);
   })
   .post("/:id/comments", zValidator("json", commentBody), async (c) => {
@@ -68,6 +75,7 @@ export const fundraiserPosts = new Hono<AppEnv>()
     const user = requireUser(c);
     const body = c.req.valid("json");
     const db = await c.var.db();
+    await requireVisibleFundraiser(c, id);
     await requireSupporterOrStaff(db, user.id, id);
     return c.json(await insertComment(db, "fundraiser", id, user.id, body), 201);
   });
@@ -84,6 +92,7 @@ export const posts = new Hono<AppEnv>()
       [id],
     );
     if (!rows[0]) return fail(404, "找不到貼文");
+    await requireVisibleFundraiser(c, rows[0].fundraiser_id);
     const comments = await db.query(commentSelect("post"), [id]);
     return c.json({ ...rows[0], comments: comments.rows });
   })
@@ -91,7 +100,7 @@ export const posts = new Hono<AppEnv>()
   .patch("/posts/:id", zValidator("json", postBody.extend({ lastModifiedAt: z.string() })), async (c) => {
     const id = idParam(c);
     const db = await c.var.db();
-    await requireStaff(c, await fundraiserOfPost(db, id));
+    await requireStaff(c, await fundraiserOfPost(c, id));
     const { title, content, lastModifiedAt } = c.req.valid("json");
     const { rows } = await db.query(
       `UPDATE post SET title = $2, content = $3, last_modified_at = now()
@@ -105,7 +114,7 @@ export const posts = new Hono<AppEnv>()
   .delete("/posts/:id", async (c) => {
     const id = idParam(c);
     const db = await c.var.db();
-    await requireStaff(c, await fundraiserOfPost(db, id));
+    await requireStaff(c, await fundraiserOfPost(c, id));
     await db.query("UPDATE post SET status = 'D', last_modified_at = now() WHERE post_id = $1", [id]);
     return c.json({ ok: true });
   })
@@ -114,7 +123,7 @@ export const posts = new Hono<AppEnv>()
     const user = requireUser(c);
     const body = c.req.valid("json");
     const db = await c.var.db();
-    await requireSupporterOrStaff(db, user.id, await fundraiserOfPost(db, id));
+    await requireSupporterOrStaff(db, user.id, await fundraiserOfPost(c, id));
     return c.json(await insertComment(db, "post", id, user.id, body), 201);
   })
   .patch(

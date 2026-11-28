@@ -253,7 +253,7 @@ function StaffManager({ f, canEdit }: { f: FundraiserDetail; canEdit: boolean })
           {f.staff.map((s) => (
             <TableRow key={s.user_id}>
               <TableCell>{s.display_name}</TableCell>
-              <TableCell className="font-mono text-xs">{s.student_id}</TableCell>
+              <TableCell className="font-mono text-xs">{s.student_id ?? "—"}</TableCell>
               <TableCell>
                 <Badge variant={s.role === "admin" ? "default" : "secondary"}>{s.role === "admin" ? "負責人" : "協作者"}</Badge>
               </TableCell>
@@ -275,8 +275,8 @@ function StaffManager({ f, canEdit }: { f: FundraiserDetail; canEdit: boolean })
 interface Supporter {
   user_id: number;
   display_name: string;
-  student_id: string;
-  email: string;
+  student_id: string | null;
+  email: string | null;
   total: number;
   times: number;
   last_at: string;
@@ -304,9 +304,9 @@ function Supporters({ fundraiserId }: { fundraiserId: number }) {
         {q.data.map((s) => (
           <TableRow key={s.user_id}>
             <TableCell>
-              {s.display_name} <span className="font-mono text-xs text-muted-foreground">{s.student_id}</span>
+              {s.display_name} <span className="font-mono text-xs text-muted-foreground">{s.student_id ?? ""}</span>
             </TableCell>
-            <TableCell className="text-xs">{s.email}</TableCell>
+            <TableCell className="text-xs">{s.email ?? "—"}</TableCell>
             <TableCell className="text-right tabular-nums">{credits(s.total)}</TableCell>
             <TableCell className="text-right tabular-nums">{s.times}</TableCell>
             <TableCell>{s.tier_name ? <Badge>{s.tier_name}</Badge> : <span className="text-muted-foreground">—</span>}</TableCell>

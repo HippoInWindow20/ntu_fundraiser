@@ -62,7 +62,7 @@ async function callback(kind: "notify" | "return", fields: Record<string, string
   });
 }
 
-function paymentResult(merTradeNo: string, amount: number, tradeStatus: "1" | "2") {
+function paymentResult(merTradeNo: string, amount: number, tradeStatus: "1" | "2" | null) {
   const encryptInfo = phpEncrypt({
     Status: "SUCCESS",
     Message: tradeStatus === "1" ? "授權成功" : "授權失敗",
@@ -70,7 +70,7 @@ function paymentResult(merTradeNo: string, amount: number, tradeStatus: "1" | "2
     MerTradeNo: merTradeNo,
     TradeNo: `${Date.now()}${randomInt(1000, 9999)}`,
     TradeAmt: amount,
-    TradeStatus: tradeStatus,
+    ...(tradeStatus === null ? {} : { TradeStatus: tradeStatus }),
     PaymentType: "1",
   });
   return { Status: "SUCCESS", MerID: MER_ID, Version: "1.0", EncryptInfo: encryptInfo, HashInfo: phpHash(encryptInfo) };
@@ -83,11 +83,12 @@ const check = (label: string, ok: boolean, detail = "") => {
 
 // 1. A fresh user
 const n = randomInt(10000, 99999);
+const studentId = `b13${randomInt(100, 999)}${String(n).slice(-3)}`;
 const signUp = await call("POST", "/auth/sign-up/email", {
-  email: `payuni-sim-${n}@ntu.edu.tw`,
+  email: `${studentId}@ntu.edu.tw`,
   password: "password123",
   name: `PayUNi 測試 ${n}`,
-  studentId: `b13${randomInt(100, 999)}${String(n).padStart(5, "0").slice(-3)}`.padEnd(9, "0").slice(0, 9),
+  studentId,
   fname: "測試",
   lname: "金流",
   telNo: "0900000000",
@@ -121,11 +122,27 @@ check("tampered HashInfo rejected", tampered.status === 400, String(tampered.sta
 const failedOrder = (await (await call("POST", "/wallet/topups", { amount: 100 })).json()) as { orderId: number };
 await callback("notify", paymentResult(`NTUFUN${failedOrder.orderId}`, 100, "2"));
 
-// 6. Final state
+// 6. Status SUCCESS without TradeStatus is not proof of payment
+const noStatus = (await (await call("POST", "/wallet/topups", { amount: 50 })).json()) as { orderId: number };
+await callback("notify", paymentResult(`NTUFUN${noStatus.orderId}`, 50, null));
+
+// 7. A failure report followed by a confirmed payment (out-of-order callbacks / retry) is credited once
+const lateOrder = (await (await call("POST", "/wallet/topups", { amount: 200 })).json()) as { orderId: number };
+await callback("return", paymentResult(`NTUFUN${lateOrder.orderId}`, 200, "2"));
+const late = await callback("return", paymentResult(`NTUFUN${lateOrder.orderId}`, 200, "1"));
+check("paid-after-failed reports success", (late.headers.get("location") ?? "").includes("result=S"), late.headers.get("location") ?? "");
+await callback("notify", paymentResult(`NTUFUN${lateOrder.orderId}`, 200, "1"));
+// ...and a later failure report does not downgrade it
+await callback("notify", paymentResult(`NTUFUN${lateOrder.orderId}`, 200, "2"));
+
+// 8. Final state
 const wallet = (await (await call("GET", "/me/wallet")).json()) as {
   balance: number;
   topups: { order_id: number; status: string }[];
 };
-check("balance credited exactly once", wallet.balance === AMOUNT, `balance ${wallet.balance}`);
-check("paid order is S", wallet.topups.find((t) => t.order_id === created.orderId)?.status === "S");
-check("failed order is F", wallet.topups.find((t) => t.order_id === failedOrder.orderId)?.status === "F");
+const statusOf = (id: number) => wallet.topups.find((t) => t.order_id === id)?.status;
+check("balance credited exactly once per paid order", wallet.balance === AMOUNT + 200, `balance ${wallet.balance}`);
+check("paid order is S", statusOf(created.orderId) === "S");
+check("failed order is F", statusOf(failedOrder.orderId) === "F");
+check("SUCCESS without TradeStatus is not credited", statusOf(noStatus.orderId) !== "S", String(statusOf(noStatus.orderId)));
+check("paid-after-failed order is S and stays S", statusOf(lateOrder.orderId) === "S");

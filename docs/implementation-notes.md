@@ -127,9 +127,15 @@ INSERT INTO topup (user_id, amount, status, type) VALUES ($user, $amt, 'P', 'P')
 -- ... later, on each PayUNi callback (HashInfo verified, EncryptInfo decrypted), one transaction:
 SELECT amount, user_id FROM topup WHERE order_id = $o AND type = 'P' FOR UPDATE;
 INSERT INTO transaction_event (order_id, event_type, payuni_trade_no, amount, status) VALUES ($o, 'notify', $tradeNo, $amt, 'S');
-UPDATE topup SET status = 'S' WHERE order_id = $o AND status = 'P' RETURNING order_id;   -- only the first callback matches
-UPDATE users SET account_balance = account_balance + $amt WHERE id = $user;               -- only if the row above was updated
+-- paid = Status SUCCESS and TradeStatus 1 (a missing TradeStatus is not proof of payment)
+UPDATE topup SET status = 'S' WHERE order_id = $o AND status IN ('P', 'F') RETURNING order_id;  -- only the transition into S matches
+UPDATE users SET account_balance = account_balance + $amt WHERE id = $user;                       -- only if the row above was updated
+-- a failure report never downgrades a paid order:
+UPDATE topup SET status = CASE WHEN status = 'S' THEN 'S' ELSE 'F' END WHERE order_id = $o RETURNING status;
 ```
+
+A confirmed payment wins over an earlier failure report, because callbacks can arrive out of order and
+a customer may retry on the payment page.
 
 **F5. Comment on a fundraiser** (`POST /api/fundraisers/:id/comments`). Only supporters and staff may comment:
 
@@ -161,7 +167,7 @@ SELECT pg_advisory_xact_lock(hashtext('semester_grant'));
 SELECT max(created_at) AS last FROM topup WHERE type = 'G';      -- refuse a second grant within 30 days
 WITH g AS (
   INSERT INTO topup (user_id, amount, status, type)
-  SELECT id, $amt, 'S', 'G' FROM users WHERE status = 'A' AND role = 'user'
+  SELECT id, $amt, 'S', 'G' FROM users WHERE status = 'A' AND role = 'user' AND email_verified AND NOT banned
   RETURNING user_id
 )
 UPDATE users u SET account_balance = u.account_balance + $amt FROM g WHERE u.id = g.user_id;
@@ -271,10 +277,11 @@ Findings:
 | Two donations by the same user at once (two tabs, double click) | both read the same balance → balance goes negative | `SELECT … FOR UPDATE` on the user row serializes them; the second sees the reduced balance |
 | Many users donate to one fundraiser at once | lost update on `amount_raised`, milestone flipped twice | the fundraiser row is locked too; `amount_raised = amount_raised + $amt` is atomic |
 | Deadlock between the two locks | A locks user then fundraiser, B the reverse | every code path locks **user first, then fundraiser**; `withTx` also retries on `40P01` / `40001` |
-| PayUNi sends notify and return, possibly twice | credits added twice | the order row is locked, and only `UPDATE topup … WHERE status = 'P'` that actually changes the row credits the balance (idempotent) |
+| PayUNi sends notify and return, possibly twice, possibly out of order | credits added twice, or a payment lost after a failure report | the order row is locked; only the `UPDATE topup … SET status = 'S' WHERE status IN ('P','F')` that actually changes the row credits the balance (idempotent), and a failure never downgrades `S` |
 | Two admins press "grant semester credits" | double grant | `pg_advisory_xact_lock` + a 30-day check inside the transaction |
 | Two staff edit the same post | the later save silently overwrites | optimistic concurrency: `UPDATE post … WHERE last_modified_at = $seen`; 0 rows → HTTP 409, and the UI reloads |
-| Last staff admin removed | fundraiser without a manager | the delete and the "at least one admin remains" check run in one transaction |
+| Last staff admin removed or demoted, or two admins removing each other at once | fundraiser without a manager | staff changes lock the fundraiser row (`SELECT … FOR UPDATE`) first, then check "at least one admin remains" in the same transaction |
+| Account deleted or banned while a session is open | requests keep working until the session expires | no session cookie cache: every request re-reads the session row, which deletion and banning remove |
 
 `npm run race` exercises the first three rows. Two users each send 30 donations at once with balances that
 cover 20. The result was exactly 40 successes and 20 rejections, both balances at 0, and `amount_raised` up by
@@ -303,5 +310,9 @@ A document store keeps the write path cheap and the aggregation pipeline express
 Durable Object, which keeps one MongoClient open and batches inserts: it flushes after 50 events or 2 s,
 whichever comes first. A Worker request is short-lived, and opening a Mongo connection per request would
 cost more than the request itself.
+
+Pending events are stored in the Durable Object's own SQLite storage and deleted only after MongoDB has
+accepted them. An eviction between logging and the flush alarm therefore loses nothing, and the
+delivery is at-least-once.
 
 **Analyses.** The funnel (A6), searches with no results (A7), and `daily_stats` for daily traffic.

@@ -10,7 +10,7 @@ export const me = new Hono<AppEnv>()
     const user = requireUser(c);
     const db = await c.var.db();
     const { rows } = await db.query(
-      `SELECT id, student_id, fname, lname, display_name, email, tel_no, pfp_url, account_balance, role, status, created_at
+      `SELECT id, student_id, fname, lname, display_name, email, email_verified, tel_no, pfp_url, account_balance, role, status, created_at
        FROM users WHERE id = $1`,
       [user.id],
     );
@@ -45,12 +45,14 @@ export const me = new Hono<AppEnv>()
 
   // Soft delete: donations, top-ups and comments keep pointing at the row (FKs are RESTRICT),
   // personal data is cleared, and the email / student ID become free to register again.
+  // student_id itself is kept, because the row still accounts for university-funded credits;
+  // queries that show other users never return it for deleted accounts.
   .delete("/", async (c) => {
     const user = requireUser(c);
     await withTx(c, async (db) => {
       await db.query(
         `UPDATE users SET status = 'D', display_name = '已刪除的使用者', email = 'deleted-' || id || '@deleted.invalid',
-                tel_no = '', pfp_url = NULL, updated_at = now()
+                fname = '', lname = '', tel_no = '', pfp_url = NULL, updated_at = now()
          WHERE id = $1`,
         [user.id],
       );

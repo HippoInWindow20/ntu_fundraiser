@@ -52,6 +52,8 @@ npm run dev                           # http://localhost:5173
 | `supporter@ntu.edu.tw` | 一般學生，有剩餘點數可以贊助 |
 | `<學號>@ntu.edu.tw` | 其餘三萬名模擬學生，例如 `b15408001@ntu.edu.tw` |
 
+新註冊的帳號必須使用「學號@ntu.edu.tw」，並點擊驗證信中的連結完成驗證，之後才會收到學期點數。本機開發時不會真的寄信，驗證連結會印在 `npm run dev` 的終端機（`[email verification] ...`），複製到瀏覽器打開即可。
+
 ## 示範流程
 
 1. **瀏覽與搜尋**：首頁可依「進行中／已結束」與「最新／熱門／募得最多／即將結束」篩選，或搜尋「吉他」、「服務隊」。
@@ -106,7 +108,9 @@ npm run dev                           # http://localhost:5173
    npx wrangler secret put PAYUNI_MER_ID
    npx wrangler secret put PAYUNI_HASH_KEY
    npx wrangler secret put PAYUNI_HASH_IV
+   npx wrangler secret put RESEND_API_KEY       # 選用：用 Resend 寄送驗證信；未設定時驗證連結只會寫在 Worker log
    ```
+   使用 Resend 時，可以在 `wrangler.jsonc` 的 `vars` 加上 `MAIL_FROM`（例如 `"NTU FUN <noreply@你的網域>"`，網域需先在 Resend 驗證）。
 5. **部署**：`npm run build && npx wrangler deploy`
 6. **PAYUNi 沙盒**：NotifyURL／ReturnURL 由系統依部署網址自動帶入（`/api/payuni/notify`、`/api/payuni/return`），在沙盒後台確認商店代號與金鑰一致即可測試信用卡儲值。正式環境請把 `wrangler.jsonc` 的 `PAYUNI_API_URL` 改為 `https://api.payuni.com.tw/api/upp`。
 

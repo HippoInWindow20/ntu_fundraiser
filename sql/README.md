@@ -15,6 +15,7 @@ The final report should be updated to match these changes.
 | `USER` | no password, no `STATUS` | `status` {A active, D deleted}; password hash lives in better-auth's `account` table | soft delete; the ER diagram had `status` but the data dictionary didn't |
 | `USER` | — | `email_verified`, `banned`, `ban_reason`, `ban_expires`, `created_at`, `updated_at` | required by better-auth and its admin plugin (`banned` = admin suspension) |
 | `USER.STUDENT_ID` | NOT NULL | NOT NULL + CHECK on the format; unique among **active** users (partial unique index) | a student can register again after deleting their account |
+| `USER.EMAIL` | any address | must be `<student id>@ntu.edu.tw`; `email_verified` flips when the student clicks the verification link | owning the NTU mailbox proves being that student (NTU SSO is not available); only verified, non-banned accounts receive the semester grant |
 | New tables | — | `session`, `account`, `verification` | better-auth (login sessions, credentials, tokens), 16 tables in total |
 | `FUNDRAISER_STAFF.ROLE` | `VARCHAR(200)`, meaning "Image URL", domain on `USER_ID` [1, 20] | `VARCHAR(20)` {admin, staff} | typos in the data dictionary |
 | `MILESTONE.SEQ_ID`, `TIER.MIN_AMT` | mixed names | `seq_no`, `min_amount` everywhere | consistency with the relational schema figure |
@@ -37,10 +38,11 @@ taking donations with it. The affected tables are `donation`, `topup`, `transact
 `CASCADE` is kept only where the child rows have no meaning without the parent: `fundraiser_image`,
 `fundraiser_staff`, `milestone`, `tier`, and better-auth's `session` / `account`.
 
-Deleting an account (`DELETE /api/me`) sets `status = 'D'` and clears personal data: the name becomes
-"已刪除的使用者", the email becomes `deleted-<id>@deleted.invalid`, and the phone number is cleared.
-It also deletes the sessions and credentials. The donations, comments and top-ups stay, attributed
-to the anonymised row.
+Deleting an account (`DELETE /api/me`) sets `status = 'D'` and clears personal data: the display name
+becomes "已刪除的使用者", the email becomes `deleted-<id>@deleted.invalid`, and the real name, phone and
+avatar are cleared. It also deletes the sessions and credentials. The donations, comments and top-ups
+stay, attributed to the anonymised row. `student_id` is kept because the row still accounts for
+university-funded credits, but no query that shows other users returns it for a deleted account.
 
 ### Derived attributes
 

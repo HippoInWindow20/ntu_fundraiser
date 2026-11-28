@@ -11,7 +11,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { UserAvatar } from "@/components/UserAvatar";
-import { signOut } from "@/lib/auth-client";
+import { authClient, signOut } from "@/lib/auth-client";
+import { toast } from "sonner";
 import { credits } from "@/lib/format";
 import { useMe } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
@@ -117,6 +118,23 @@ export function Layout() {
           </div>
         </div>
       </header>
+      {me && !me.email_verified && (
+        <div className="border-b bg-accent">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm">
+            <span>請到 {me.email} 收信完成驗證，驗證後才會收到學期點數。</span>
+            <button
+              className="font-medium underline underline-offset-2"
+              onClick={async () => {
+                const { error } = await authClient.sendVerificationEmail({ email: me.email, callbackURL: "/wallet?verified=1" });
+                if (error) toast.error(error.message ?? "寄送失敗");
+                else toast.success("已重新寄出驗證信");
+              }}
+            >
+              重新寄送
+            </button>
+          </div>
+        </div>
+      )}
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
         <Outlet />
       </main>
