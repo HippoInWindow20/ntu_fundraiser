@@ -216,6 +216,13 @@ export const fundraisers = new Hono<AppEnv>()
       await withTx(c, async (db) => {
         await lockFundraiser(db, id);
         await requireStaff(c, id, "admin"); // under the lock: a concurrent removal is seen first
+        if (body.status === "A") {
+          // Reopening needs a deadline in the future; otherwise the fundraiser stays unreachable
+          // (listing and donating require ends_at > now()) and the cron closes it again.
+          const { rows } = await db.query<{ ends_at: Date | null }>("SELECT ends_at FROM fundraiser WHERE fundraiser_id = $1", [id]);
+          const endsAt = body.endsAt !== undefined ? (body.endsAt ? new Date(body.endsAt) : null) : rows[0]?.ends_at;
+          if (endsAt && endsAt.getTime() <= Date.now()) fail(422, "截止時間已過，請先設定新的截止時間再重新開放");
+        }
         const { rowCount } = await db.query(
           `UPDATE fundraiser SET
              title = COALESCE($2, title),

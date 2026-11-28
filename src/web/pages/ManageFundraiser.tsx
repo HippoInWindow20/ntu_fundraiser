@@ -50,10 +50,13 @@ export function ManageFundraiser() {
           f.status !== "D" && (
             <Button
               variant="outline"
-              onClick={() =>
-                confirm(f.status === "A" ? "提前結束募資？結束後將無法再收到贊助。" : "重新開放募資？") &&
-                save.mutate({ status: f.status === "A" ? "C" : "A" })
-              }
+              onClick={() => {
+                if (f.status === "A") return confirm("提前結束募資？結束後將無法再收到贊助。") && save.mutate({ status: "C" });
+                if (f.ends_at && new Date(f.ends_at).getTime() <= Date.now()) {
+                  return toast.error("截止時間已過，請先在「基本資料」設定新的截止時間（或清除）再重新開放");
+                }
+                return confirm("重新開放募資？") && save.mutate({ status: "A" });
+              }}
             >
               {f.status === "A" ? "結束募資" : "重新開放"}
             </Button>

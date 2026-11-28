@@ -16,7 +16,10 @@ Browser (React SPA)  ──HTTPS / JSON──▶  Cloudflare Worker (Hono API)  
   so two browsers see each other's donations.
 - **Backend** (`src/worker`): one Cloudflare Worker serves both the static files and the API. Authentication
   uses better-auth with email and password and a session cookie. Roles: `users.role` (user / admin) and
-  `fundraiser_staff.role` (admin / staff per fundraiser).
+  `fundraiser_staff.role` (admin / staff per fundraiser). Only the better-auth endpoints the app needs
+  are reachable: sign-in, sign-out, session, password reset, change password, and the admin plugin's
+  ban and unban (which refuse platform admins). Sign-up, update-user, hard delete, role changes and
+  impersonation are closed, because they would bypass the rules below.
 - **Relational DB**: PostgreSQL. Each request gets a small `pg` pool through Hyperdrive, which pools
   connections to Neon. A transaction runs on one dedicated connection (`withTx` in `src/worker/db.ts`).
 - **NoSQL DB**: MongoDB, for behavior data (section 6).

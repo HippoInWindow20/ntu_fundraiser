@@ -34,11 +34,13 @@ export const me = new Hono<AppEnv>()
       const user = requireUser(c);
       const b = c.req.valid("json");
       const db = await c.var.db();
-      await db.query(
+      // status = 'A': a save racing with account deletion must not write personal data back.
+      const { rowCount } = await db.query(
         `UPDATE users SET display_name = $2, fname = $3, lname = $4, tel_no = $5, pfp_url = $6, updated_at = now()
-         WHERE id = $1`,
+         WHERE id = $1 AND status = 'A'`,
         [user.id, b.displayName, b.fname, b.lname, b.telNo, b.pfpUrl],
       );
+      if (!rowCount) fail(403, "帳號已停用");
       return c.json({ ok: true });
     },
   )

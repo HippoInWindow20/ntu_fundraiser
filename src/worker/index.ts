@@ -27,6 +27,19 @@ app.use("*", async (c, next) => (c.req.path.startsWith("/api/payuni/") ? next() 
 app.post("/auth/sign-up/*", (c) => c.json({ error: "Not found" }, 404));
 // Profile edits go through PATCH /api/me (validated, and student_id is never editable).
 app.post("/auth/update-user", (c) => c.json({ error: "Not found" }, 404));
+// Of the admin plugin's endpoints only banning is used; the rest (hard delete, role changes,
+// impersonation, …) would bypass the soft-delete and last-admin rules, so they are closed.
+app.all("/auth/admin/:action", async (c, next) => {
+  const action = c.req.param("action");
+  if (action !== "ban-user" && action !== "unban-user") return c.json({ error: "Not found" }, 404);
+  if (action === "ban-user") {
+    const { userId } = await c.req.raw.clone().json<{ userId?: string | number }>().catch(() => ({ userId: undefined }));
+    const db = await c.var.db();
+    const { rows } = await db.query<{ role: string }>("SELECT role FROM users WHERE id = $1", [Number(userId)]);
+    if (rows[0]?.role === "admin") return c.json({ error: "不能停權平台管理員" }, 403);
+  }
+  await next();
+});
 app.on(["GET", "POST"], "/auth/*", (c) => c.var.auth.handler(c.req.raw));
 
 const routes = app
