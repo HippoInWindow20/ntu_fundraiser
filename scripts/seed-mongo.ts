@@ -6,7 +6,7 @@
 // Usage: npm run mongo:seed [-- --days 120]   (run after db:seed)
 import { MongoClient } from "mongodb";
 import pg from "pg";
-import { CLUBS, FILL, ZERO_RESULT_QUERIES } from "./seed-content.ts";
+import { CLUBS, COMPETITIONS, FILL, ZERO_RESULT_QUERIES } from "./seed-content.ts";
 import { DATABASE_URL, MONGODB_URI } from "./env.ts";
 
 const args = process.argv.slice(2);
@@ -76,7 +76,7 @@ const keywords = [
   ...CLUBS.map((c) => c.replace(/^臺大\s?/, "")),
   "吉他", "環島", "偏鄉", "營隊", "公演", "音樂會", "創業", "平台", "比賽", "冰島", "極光", "課輔", "服務隊", "競賽",
   ...FILL.place!.map((p) => p.slice(-2)),
-  ...FILL.competition!.map((c) => c.split(" ")[0]!),
+  ...COMPETITIONS.map(([, c]) => c.split(" ")[0]!),
 ];
 const visible = funds.filter((f) => f.status !== "D");
 const searchCount = Math.round(Math.max(5000, recent.length * 0.25));

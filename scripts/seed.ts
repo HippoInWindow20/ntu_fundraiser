@@ -21,7 +21,7 @@ import { from as copyFrom } from "pg-copy-streams";
 import { hashPassword } from "../src/shared/password.ts";
 import { DATABASE_URL } from "./env.ts";
 import {
-  CLUBS, COMMENTS, DEPARTMENTS, FILL, POST_BODIES, POST_TITLES, REPLIES, REPORT_REASONS, TEMPLATES,
+  COMMENTS, COMPETITIONS, DEPARTMENTS, FILL, POST_BODIES, POST_TITLES, REPLIES, REPORT_REASONS, TEMPLATES,
 } from "./seed-content.ts";
 
 const args = process.argv.slice(2);
@@ -198,9 +198,20 @@ for (let id = 1; id <= CFG.fundraisers; id++) {
   const candidates = activeUsersAt(createdAt);
   const organizer = pick(candidates);
   const [, deptName] = pick(DEPARTMENTS);
-  const personal = template.category === "追夢旅程" || (template.category === "學生創業" && chance(0.5));
-  const org = personal ? `${deptName} ${organizer.lname}${organizer.fname}` : pick(CLUBS);
-  const vars = { org, dept: deptName };
+  // One value per blank, so the title and description talk about the same place / product.
+  const vars: Record<string, string> = Object.fromEntries(Object.entries(FILL).map(([k, v]) => [k, pick(v)]));
+  vars.dept = deptName;
+  let personal = !template.orgs;
+  if (template.category === "學術競賽") {
+    [vars.org, vars.competition] = pick(COMPETITIONS);
+  } else if (template.orgs) {
+    vars.org = pick(template.orgs);
+  } else if (template.category === "學生創業" && chance(0.5)) {
+    vars.org = `${deptName}${pick(["新創團隊", "專題小組", "實驗室團隊"])}`;
+    personal = false;
+  }
+  vars.org ??= `${deptName} ${organizer.lname}${organizer.fname}`;
+  const org = vars.org;
   const staff: Fundraiser["staff"] = [{ userId: organizer.id, role: "admin" }];
   for (let i = poisson(personal ? 0.3 : 1.5); i > 0; i--) {
     const u = pick(candidates);
@@ -215,7 +226,7 @@ for (let id = 1; id <= CFG.fundraisers; id++) {
     endsAt,
     status: endsAt !== null && endsAt <= NOW ? "C" : "A",
     // Heavy tail: a few fundraisers draw most of the attention.
-    popularity: template.appeal * Math.min(60, Math.pow(1 - rand(), -1 / 1.2)),
+    popularity: template.appeal * Math.min(15, Math.pow(1 - rand(), -1 / 1.5)),
     template,
     staff,
     raised: 0,
@@ -243,7 +254,7 @@ for (let d = 0; d <= dayIndex(NOW); d++) {
     ids[i] = f.id;
     // Fresh fundraisers get a boost; interest fades with age.
     const ageDays = (dayStart - f.createdAt) / DAY;
-    s += f.popularity * (ageDays < 7 ? 1.6 : ageDays > 60 ? 0.6 : 1);
+    s += f.popularity * (ageDays < 7 ? 1.6 : ageDays > 150 ? 0.15 : ageDays > 60 ? 0.5 : 1);
     cum[i] = s;
   });
   activeByDay.push({ ids, cum });

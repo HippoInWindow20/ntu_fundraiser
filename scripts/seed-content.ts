@@ -27,6 +27,8 @@ export const CLUBS = [
 
 interface Template {
   category: string;
+  /** Who runs this kind of project; omitted = an individual student. */
+  orgs?: string[];
   titles: string[];
   descriptions: string[];
   milestones: [name: string, desc: string][];
@@ -38,6 +40,7 @@ interface Template {
 export const TEMPLATES: Template[] = [
   {
     category: "社團展演",
+    orgs: ["臺大吉他社", "臺大國樂社", "臺大合唱團", "臺大交響樂團", "臺大熱舞社", "臺大話劇社", "臺大魔術社", "臺大獨立樂團聯盟", "臺大爵士研究社", "臺大管樂團", "臺大舞蹈社"],
     titles: ["{org}年度成果發表會", "{org}期末公演《{word}》", "{org}校園巡迴演出", "{org}十週年特別公演", "{org}春季音樂會"],
     descriptions: [
       "我們是{org}，這學期準備了整整四個月的{word}主題演出，希望能在大家面前呈現最好的一面。募得的點數將用於場地租借、燈光音響與服裝道具，讓這場演出不只是社員的回憶，也是每位支持者的驕傲。",
@@ -49,7 +52,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     category: "學生創業",
-    titles: ["{word}：給臺大人的{product}", "打造校園{product}平台", "{product}新創團隊募資計畫", "從宿舍開始的{product}夢"],
+    titles: ["{word}：給臺大人的{product}", "打造校園{product}平台", "{product}新創團隊募資計畫", "從一間宿舍開始：{product}"],
     descriptions: [
       "我們是來自{dept}的學生團隊，發現校園裡{problem}一直沒有好的解法，於是決定自己動手做一個{product}。目前已完成原型並在小範圍測試，接下來需要資金進行第二輪開發與使用者訪談。",
       "從一堂課的期末專題開始，我們把「{product}」變成了真正的產品。你的支持會用在伺服器、雲端服務與市場調查上，讓我們能夠服務更多同學，解決{problem}的問題。",
@@ -60,6 +63,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     category: "公益服務",
+    orgs: ["臺大服務學習社", "臺大山地服務隊", "臺大慈幼會", "臺大醫療服務隊", "臺大淨灘社", "臺大流浪動物社", "臺大校刊社"],
     titles: ["{org}寒假{place}服務隊", "{org}偏鄉課輔計畫", "陪{place}的孩子讀一學期的書", "{org}暑期營隊募款"],
     descriptions: [
       "每年寒暑假，{org}都會前往{place}舉辦營隊，帶孩子們做科學實驗、閱讀與運動。今年我們希望把服務延伸成整學期的線上課輔，募得點數將用於交通、教材與設備。",
@@ -82,6 +86,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     category: "學術競賽",
+    orgs: [], // paired with a competition, see COMPETITIONS
     titles: ["{org}出征{competition}", "帶臺灣站上{competition}舞台", "{dept}團隊{competition}參賽計畫", "{competition}：我們準備好了"],
     descriptions: [
       "{org}今年取得{competition}的參賽資格，這是臺大第一次有團隊進入決賽！比賽地點在{abroad}，需要支付報名、器材運送與差旅費用。我們會全力以赴，把好成績帶回臺大。",
@@ -93,6 +98,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     category: "校園改造",
+    orgs: CLUBS,
     titles: ["讓{place2}變得更好", "{place2}改造計畫", "幫{place2}添購{item}", "{org}的{item}募集"],
     descriptions: [
       "每天經過{place2}，總覺得這裡可以更好。我們規劃添購{item}並重新整理空間，讓同學們有更舒適的地方讀書、休息與交流。所有支出都會公開在動態中。",
@@ -115,8 +121,20 @@ export const FILL: Record<string, string[]> = {
   sight: ["極光", "柏林圍牆", "馬丘比丘", "NASA 太空中心", "銀河", "冰河"],
   days: ["30", "45", "60", "21"],
   trail: ["臺灣百岳中的十座", "環島一號線", "日本四國遍路", "西班牙朝聖之路"],
-  competition: ["iGEM 國際基因工程大賽", "RoboCup 機器人世界盃", "Formula Student 方程式賽車", "Imagine Cup", "國際大學生程式競賽 ICPC", "Solar Decathlon", "Hult Prize"],
 };
+
+/** Competition teams: [organization, competition]. */
+export const COMPETITIONS: [string, string][] = [
+  ["臺大機器人研究社", "RoboCup 機器人世界盃"],
+  ["臺大方程式賽車隊", "Formula Student 方程式賽車"],
+  ["臺大太陽能車隊", "World Solar Challenge 太陽能車挑戰賽"],
+  ["臺大 AI 社", "Imagine Cup"],
+  ["臺大黑客社", "國際大學生程式競賽 ICPC"],
+  ["臺大創業社", "Hult Prize"],
+  ["臺大辯論社", "世界大學辯論賽 WUDC"],
+  ["臺大模擬聯合國", "哈佛模擬聯合國 HNMUN"],
+  ["臺大 iGEM 團隊", "iGEM 國際基因工程大賽"],
+];
 
 export const POST_TITLES = ["進度更新", "感謝大家的支持！", "里程碑達成", "幕後花絮", "最新消息", "排練紀錄", "經費使用報告", "倒數一週！", "團隊介紹", "活動當天紀錄"];
 export const POST_BODIES = [
