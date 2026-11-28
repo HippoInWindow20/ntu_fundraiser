@@ -52,7 +52,7 @@ npm run dev                           # http://localhost:5173
 | `supporter@ntu.edu.tw` | 一般學生，有剩餘點數可以贊助 |
 | `<學號>@ntu.edu.tw` | 其餘三萬名模擬學生，例如 `b15408001@ntu.edu.tw` |
 
-新註冊的帳號必須使用「學號@ntu.edu.tw」，並點擊驗證信中的連結完成驗證，之後才會收到學期點數。本機開發時不會真的寄信，驗證連結會印在 `npm run dev` 的終端機（`[email verification] ...`），複製到瀏覽器打開即可。
+註冊時只需填學號與基本資料，不用設定密碼：系統會把「設定密碼」連結寄到「學號@ntu.edu.tw」，點連結設定密碼即完成註冊（同時證明你擁有該臺大信箱），之後才能登入並領取學期點數。「忘記密碼」也走同一個流程。本機開發時不會真的寄信，連結會印在 `npm run dev` 的終端機（`[email] b13705017@ntu.edu.tw · NTU FUN 設定密碼: http://...`），複製到瀏覽器打開即可。
 
 ## 示範流程
 
@@ -108,7 +108,7 @@ npm run dev                           # http://localhost:5173
    npx wrangler secret put PAYUNI_MER_ID
    npx wrangler secret put PAYUNI_HASH_KEY
    npx wrangler secret put PAYUNI_HASH_IV
-   npx wrangler secret put RESEND_API_KEY       # 選用：用 Resend 寄送驗證信；未設定時驗證連結只會寫在 Worker log
+   npx wrangler secret put RESEND_API_KEY       # 選用：用 Resend 寄送設定密碼信；未設定時連結只會寫在 Worker log
    ```
    使用 Resend 時，可以在 `wrangler.jsonc` 的 `vars` 加上 `MAIL_FROM`（例如 `"NTU FUN <noreply@你的網域>"`，網域需先在 Resend 驗證）。
 5. **部署**：`npm run build && npx wrangler deploy`

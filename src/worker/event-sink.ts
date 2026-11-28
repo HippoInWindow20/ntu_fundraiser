@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { MongoClient } from "mongodb";
+import { MongoBulkWriteError, MongoClient, type Collection } from "mongodb";
 
 // Behavioral events go to MongoDB through this single Durable Object instance. It keeps
 // one MongoClient open between requests and batches inserts, instead of every Worker
@@ -32,6 +32,16 @@ export type BehaviorEvent = ViewEvent | SearchEvent;
 export type AnalysisRow = Record<string, string | number | null>;
 
 const COLLECTION = { view: "view_events", search: "search_events" } as const;
+
+/** insertMany where documents already stored by an earlier, partly failed attempt are skipped. */
+async function insertIgnoringDuplicates<T extends { _id: string }>(collection: Collection<T>, docs: T[]) {
+  try {
+    await collection.insertMany(docs as never[], { ordered: false });
+  } catch (err) {
+    const writeErrors = err instanceof MongoBulkWriteError ? [err.writeErrors].flat() : [];
+    if (writeErrors.length === 0 || writeErrors.some((e) => e.code !== 11000)) throw err;
+  }
+}
 const FLUSH_SIZE = 50;
 const FLUSH_DELAY_MS = 2000;
 
@@ -80,7 +90,8 @@ export class EventSink extends DurableObject<Env> {
   }
 
   async log(event: BehaviorEvent) {
-    this.ctx.storage.sql.exec("INSERT INTO pending (event) VALUES (?)", JSON.stringify(event));
+    // A stable _id makes retries idempotent: a batch that partly reached MongoDB can be resent.
+    this.ctx.storage.sql.exec("INSERT INTO pending (event) VALUES (?)", JSON.stringify({ ...event, _id: crypto.randomUUID() }));
     if (this.pendingCount() >= FLUSH_SIZE) {
       await this.flush();
     } else if ((await this.ctx.storage.getAlarm()) === null) {
@@ -105,14 +116,14 @@ export class EventSink extends DurableObject<Env> {
         .toArray();
       if (rows.length === 0) return;
       const batch = rows.map((r) => {
-        const e = JSON.parse(r.event) as BehaviorEvent;
+        const e = JSON.parse(r.event) as BehaviorEvent & { _id: string };
         return { ...e, ts: new Date(e.ts) };
       });
       try {
         const db = await this.db();
         for (const type of ["view", "search"] as const) {
           const docs = batch.filter((e) => e.type === type).map(({ type: _, ...doc }) => doc);
-          if (docs.length) await db.collection(COLLECTION[type]).insertMany(docs, { ordered: false });
+          if (docs.length) await insertIgnoringDuplicates(db.collection<{ _id: string }>(COLLECTION[type]), docs);
         }
       } catch (err) {
         console.error("EventSink flush failed", err);

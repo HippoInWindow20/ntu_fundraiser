@@ -8,6 +8,7 @@ import { admin } from "./routes/admin";
 import { fundraisers } from "./routes/fundraisers";
 import { me } from "./routes/me";
 import { fundraiserPosts, posts } from "./routes/posts";
+import { register } from "./routes/register";
 import { payuni, wallet } from "./routes/wallet";
 import type { AppEnv } from "./types";
 import { eventSink } from "./util";
@@ -21,9 +22,13 @@ app.use(logger());
 app.use(dbMiddleware);
 app.use("*", async (c, next) => (c.req.path.startsWith("/api/payuni/") ? next() : authMiddleware(c, next)));
 
+// Accounts are created through /api/register only (no self-chosen password before the NTU
+// mailbox is proven), so better-auth's own sign-up endpoint is closed.
+app.post("/auth/sign-up/*", (c) => c.json({ error: "Not found" }, 404));
 app.on(["GET", "POST"], "/auth/*", (c) => c.var.auth.handler(c.req.raw));
 
 const routes = app
+  .route("/register", register)
   .route("/me", me)
   .route("/fundraisers", fundraisers)
   .route("/fundraisers", fundraiserPosts)

@@ -13,17 +13,23 @@ function createAuth(env: Env, pool: Pool) {
     secret: env.BETTER_AUTH_SECRET,
     basePath: "/api/auth",
     database: pool,
+    // Owning <student id>@ntu.edu.tw is the proof of being that student (NTU SSO is not available
+    // to us). Registration (routes/register.ts) creates the account with a random password nobody
+    // knows and mails a set-password link; setting the password proves the mailbox and verifies
+    // the account. So registering someone else's student ID gains nothing, and the real student
+    // can always take the account over through the link. The same link serves "forgot password".
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
+      requireEmailVerification: true,
+      autoSignIn: false,
+      revokeSessionsOnPasswordReset: true,
       password: { hash: (p) => hashPassword(p), verify: verifyPassword },
-    },
-    // Owning <student id>@ntu.edu.tw is the proof of being that student (NTU SSO is not available
-    // to us). Unverified accounts can use the platform but get no semester grant.
-    emailVerification: {
-      sendOnSignUp: true,
-      autoSignInAfterVerification: true,
-      sendVerificationEmail: async ({ user, url }) => sendVerificationEmail(env, user.email, url),
+      sendResetPassword: async ({ user, url }) =>
+        sendMail(env, user.email, "NTU FUN 設定密碼", "請點擊以下連結設定 NTU FUN 帳號的密碼（一小時內有效）：", url),
+      onPasswordReset: async ({ user }) => {
+        await pool.query("UPDATE users SET email_verified = TRUE, updated_at = now() WHERE id = $1", [user.id]);
+      },
     },
     // Map better-auth's models onto the proposal's snake_case schema (sql/001_schema.sql).
     user: {
@@ -114,13 +120,13 @@ function createAuth(env: Env, pool: Pool) {
 export type Auth = ReturnType<typeof createAuth>;
 
 /**
- * Sends the verification link through Resend when RESEND_API_KEY is configured; otherwise
- * (local development) prints it to the Worker log so it can be opened by hand.
+ * Sends a link through Resend when RESEND_API_KEY is configured; otherwise (local development)
+ * prints it to the Worker log so it can be opened by hand.
  */
-async function sendVerificationEmail(env: Env, to: string, url: string) {
+async function sendMail(env: Env, to: string, subject: string, text: string, url: string) {
   const key = (env as { RESEND_API_KEY?: string }).RESEND_API_KEY;
   if (!key) {
-    console.log(`[email verification] ${to}: ${url}`);
+    console.log(`[email] ${to} · ${subject}: ${url}`);
     return;
   }
   const res = await fetch("https://api.resend.com/emails", {
@@ -129,11 +135,11 @@ async function sendVerificationEmail(env: Env, to: string, url: string) {
     body: JSON.stringify({
       from: (env as { MAIL_FROM?: string }).MAIL_FROM ?? "NTU FUN <noreply@ntufun.tw>",
       to,
-      subject: "NTU FUN 信箱驗證",
-      html: `<p>請點擊以下連結完成 NTU FUN 帳號驗證，驗證後即可領取學期點數：</p><p><a href="${url}">${url}</a></p>`,
+      subject,
+      html: `<p>${text}</p><p><a href="${url}">${url}</a></p>`,
     }),
   });
-  if (!res.ok) console.error("verification email failed", res.status, await res.text());
+  if (!res.ok) console.error("email failed", res.status, await res.text());
 }
 
 /**

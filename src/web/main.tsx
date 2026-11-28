@@ -16,7 +16,7 @@ import { Wallet } from "@/pages/Wallet";
 import { MyDonations } from "@/pages/MyDonations";
 import { MyFundraisers } from "@/pages/MyFundraisers";
 import { Account } from "@/pages/Account";
-import { SignIn, SignUp } from "@/pages/Auth";
+import { ForgotPassword, SetPassword, SignIn, SignUp } from "@/pages/Auth";
 import { NotFound } from "@/pages/NotFound";
 
 const queryClient = new QueryClient({
@@ -40,6 +40,8 @@ const router = createBrowserRouter([
       { path: "/account", element: <Account /> },
       { path: "/sign-in", element: <SignIn /> },
       { path: "/sign-up", element: <SignUp /> },
+      { path: "/forgot-password", element: <ForgotPassword /> },
+      { path: "/set-password", element: <SetPassword /> },
       // Recharts is only needed here, so the admin dashboard is split into its own chunk.
       { path: "/admin", lazy: () => import("@/pages/admin/Admin").then((m) => ({ Component: m.Admin })) },
       { path: "*", element: <NotFound /> },

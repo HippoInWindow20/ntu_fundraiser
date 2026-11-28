@@ -50,6 +50,28 @@ export const me = new Hono<AppEnv>()
   .delete("/", async (c) => {
     const user = requireUser(c);
     await withTx(c, async (db) => {
+      // Same lock order as the PayUNi callback (user, then order), so a payment cannot slip in.
+      await db.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [user.id]);
+      const pending = await db.query(
+        "SELECT 1 FROM topup WHERE user_id = $1 AND status = 'P' AND created_at > now() - interval '1 hour' LIMIT 1",
+        [user.id],
+      );
+      if (pending.rows.length) fail(409, "有儲值訂單正在付款中，請等付款完成或一小時後再刪除帳號");
+      // Older pending orders were abandoned on the payment page.
+      await db.query("UPDATE topup SET status = 'F' WHERE user_id = $1 AND status = 'P'", [user.id]);
+
+      // A fundraiser must not be left without an active manager.
+      const orphaned = await db.query<{ title: string }>(
+        `SELECT f.title FROM fundraiser_staff s JOIN fundraiser f USING (fundraiser_id)
+         WHERE s.user_id = $1 AND s.role = 'admin' AND f.status <> 'D'
+           AND NOT EXISTS (SELECT 1 FROM fundraiser_staff o JOIN users u ON u.id = o.user_id
+                           WHERE o.fundraiser_id = s.fundraiser_id AND o.role = 'admin' AND o.user_id <> $1 AND u.status = 'A')`,
+        [user.id],
+      );
+      if (orphaned.rows.length) {
+        fail(409, `請先為以下募資活動指定其他負責人：${orphaned.rows.map((r) => r.title).join("、")}`);
+      }
+      await db.query("DELETE FROM fundraiser_staff WHERE user_id = $1", [user.id]);
       await db.query(
         `UPDATE users SET status = 'D', display_name = '已刪除的使用者', email = 'deleted-' || id || '@deleted.invalid',
                 fname = '', lname = '', tel_no = '', pfp_url = NULL, updated_at = now()

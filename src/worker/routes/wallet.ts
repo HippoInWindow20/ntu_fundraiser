@@ -70,16 +70,29 @@ async function handleCallback(c: Context<AppEnv>, eventType: "notify" | "return"
   const ok = info.Status === "SUCCESS" && tradeStatus === "1";
 
   return withTx(c, async (db) => {
+    // Lock the customer before the order (the same order as account deletion), so a deletion and
+    // a payment for the same user are serialized.
+    const owner = await db.query<{ user_id: number }>("SELECT user_id FROM topup WHERE order_id = $1 AND type = 'P'", [orderId]);
+    if (!owner.rows[0]) return fail(400, "unknown order");
+    const { rows: users } = await db.query<{ status: string }>("SELECT status FROM users WHERE id = $1 FOR UPDATE", [owner.rows[0].user_id]);
     const { rows } = await db.query<{ amount: number; user_id: number }>(
-      "SELECT amount, user_id FROM topup WHERE order_id = $1 AND type = 'P' FOR UPDATE",
+      "SELECT amount, user_id FROM topup WHERE order_id = $1 FOR UPDATE",
       [orderId],
     );
-    const order = rows[0] ?? fail(400, "unknown order");
+    const order = rows[0]!;
     await db.query(
       `INSERT INTO transaction_event (order_id, event_type, payuni_trade_no, amount, status)
        VALUES ($1, $2, $3, $4, $5)`,
       [orderId, eventType, (info.TradeNo ?? "").slice(0, 25), amount, ok ? "S" : "F"],
     );
+    if (ok && users[0]?.status !== "A") {
+      // Paid after the account was deleted (its order had expired): crediting a deleted account
+      // would swallow the money. Keep the order failed; the 'S' transaction_event above alongside
+      // a failed topup marks it for a manual refund.
+      console.error(`PayUNi payment for deleted account, refund needed: order ${orderId}, trade ${info.TradeNo}`);
+      await db.query("UPDATE topup SET status = 'F' WHERE order_id = $1 AND status <> 'S'", [orderId]);
+      return { orderId, status: "F" };
+    }
     if (ok && amount === order.amount) {
       // A confirmed payment wins over an earlier failure report (callbacks can arrive out of
       // order, and a customer may retry on the payment page). Only the transition into S credits,

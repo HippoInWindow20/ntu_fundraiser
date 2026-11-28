@@ -10,7 +10,9 @@
 import { createCipheriv, createDecipheriv, createHash, randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { APP_URL } from "./env.ts";
+import pg from "pg";
+import { APP_URL, DATABASE_URL } from "./env.ts";
+import { createTestUser } from "./test-user.ts";
 
 const vars = Object.fromEntries(
   readFileSync(path.resolve(import.meta.dirname, "../.dev.vars"), "utf8")
@@ -81,19 +83,13 @@ const check = (label: string, ok: boolean, detail = "") => {
   if (!ok) process.exitCode = 1;
 };
 
-// 1. A fresh user
-const n = randomInt(10000, 99999);
-const studentId = `b13${randomInt(100, 999)}${String(n).slice(-3)}`;
-const signUp = await call("POST", "/auth/sign-up/email", {
-  email: `${studentId}@ntu.edu.tw`,
-  password: "password123",
-  name: `PayUNi 測試 ${n}`,
-  studentId,
-  fname: "測試",
-  lname: "金流",
-  telNo: "0900000000",
-});
-check("sign up test user", signUp.ok, String(signUp.status));
+// 1. A fresh, verified user
+const db = new pg.Client({ connectionString: DATABASE_URL });
+await db.connect();
+const user = await createTestUser(db, "PayUNi 測試");
+await db.end();
+cookie = user.cookie;
+check("test user signed in", !!cookie);
 
 // 2. Create a top-up; the Worker's EncryptInfo must decrypt with node:crypto (PHP semantics)
 const AMOUNT = 300;
@@ -146,3 +142,26 @@ check("paid order is S", statusOf(created.orderId) === "S");
 check("failed order is F", statusOf(failedOrder.orderId) === "F");
 check("SUCCESS without TradeStatus is not credited", statusOf(noStatus.orderId) !== "S", String(statusOf(noStatus.orderId)));
 check("paid-after-failed order is S and stays S", statusOf(lateOrder.orderId) === "S");
+
+// 9. Payment that completes after the customer deleted their account: never credited to the
+//    deleted row; the order stays failed and its 'S' transaction_event flags a manual refund.
+{
+  const db2 = new pg.Client({ connectionString: DATABASE_URL });
+  await db2.connect();
+  const ghost = await createTestUser(db2, "PayUNi 刪帳號");
+  cookie = ghost.cookie;
+  const order = (await (await call("POST", "/wallet/topups", { amount: 150 })).json()) as { orderId: number };
+  const blocked = await call("DELETE", "/me");
+  check("deletion refused while a payment is pending", blocked.status === 409, String(blocked.status));
+  await db2.query("UPDATE topup SET created_at = now() - interval '2 hours' WHERE order_id = $1", [order.orderId]);
+  const deleted = await call("DELETE", "/me");
+  check("deletion allowed once the order expired", deleted.ok, String(deleted.status));
+  await callback("notify", paymentResult(`NTUFUN${order.orderId}`, 150, "1"));
+  const { rows } = await db2.query(
+    `SELECT t.status, u.account_balance, (SELECT COUNT(*) FROM transaction_event e WHERE e.order_id = t.order_id AND e.status = 'S')::int AS paid_events
+     FROM topup t JOIN users u ON u.id = t.user_id WHERE t.order_id = $1`,
+    [order.orderId],
+  );
+  await db2.end();
+  check("payment after deletion is not credited", rows[0].status === "F" && rows[0].account_balance === 0 && rows[0].paid_events === 1, JSON.stringify(rows[0]));
+}

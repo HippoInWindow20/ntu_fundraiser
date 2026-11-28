@@ -45,13 +45,8 @@ export function Wallet() {
   const [amount, setAmount] = useState(500);
   const wallet = useQuery({ queryKey: ["wallet"], queryFn: () => api<WalletData>("/me/wallet"), enabled: !!me, refetchInterval: 10_000 });
 
-  // Back from PayUNi's ReturnURL redirect, or from the email verification link.
+  // Back from PayUNi's ReturnURL redirect.
   useEffect(() => {
-    if (params.get("verified")) {
-      toast.success("信箱驗證完成！");
-      setParams({}, { replace: true });
-      return;
-    }
     const result = params.get("result");
     if (!result) return;
     if (result === "S") toast.success("儲值成功！");

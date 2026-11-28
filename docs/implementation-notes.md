@@ -282,6 +282,8 @@ Findings:
 | Two staff edit the same post | the later save silently overwrites | optimistic concurrency: `UPDATE post … WHERE last_modified_at = $seen`; 0 rows → HTTP 409, and the UI reloads |
 | Last staff admin removed or demoted, or two admins removing each other at once | fundraiser without a manager | staff changes lock the fundraiser row (`SELECT … FOR UPDATE`) first, then check "at least one admin remains" in the same transaction |
 | Account deleted or banned while a session is open | requests keep working until the session expires | no session cookie cache: every request re-reads the session row, which deletion and banning remove |
+| Account deleted while a PayUNi payment is in flight | money captured for an account nobody can use | the deletion and the callback both lock the user row first, then the order; deletion is refused while an order from the last hour is pending; a payment that still arrives for a deleted account is not credited and is flagged for refund |
+| Staff permission revoked while a change is queued behind the fundraiser lock | removed admin acts anyway | the acting user's role is re-checked after acquiring the lock |
 
 `npm run race` exercises the first three rows. Two users each send 30 donations at once with balances that
 cover 20. The result was exactly 40 successes and 20 rejections, both balances at 0, and `amount_raised` up by
@@ -312,7 +314,8 @@ whichever comes first. A Worker request is short-lived, and opening a Mongo conn
 cost more than the request itself.
 
 Pending events are stored in the Durable Object's own SQLite storage and deleted only after MongoDB has
-accepted them. An eviction between logging and the flush alarm therefore loses nothing, and the
-delivery is at-least-once.
+accepted them. An eviction between logging and the flush alarm therefore loses nothing. Each event
+gets a UUID `_id` when it is logged, and a retried batch skips duplicate-key errors, so a partly
+written batch is never double counted.
 
 **Analyses.** The funnel (A6), searches with no results (A7), and `daily_stats` for daily traffic.

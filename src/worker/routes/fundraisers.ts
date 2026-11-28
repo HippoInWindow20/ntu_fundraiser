@@ -237,10 +237,11 @@ export const fundraisers = new Hono<AppEnv>()
     zValidator("json", z.object({ identifier: z.string().trim().min(1), role: z.enum(["admin", "staff"]) })),
     async (c) => {
       const id = idParam(c);
-      await requireStaff(c, id, "admin");
       const { identifier, role } = c.req.valid("json");
       await withTx(c, async (db) => {
         await lockFundraiser(db, id);
+        // Checked under the lock, so a concurrent removal of this admin is seen before acting.
+        await requireStaff(c, id, "admin");
         const { rows } = await db.query<{ id: number }>(
           "SELECT id FROM users WHERE (lower(email) = lower($1) OR student_id = lower($1)) AND status = 'A'",
           [identifier],
@@ -260,9 +261,9 @@ export const fundraisers = new Hono<AppEnv>()
   .delete("/:id/staff/:userId", async (c) => {
     const id = idParam(c);
     const userId = idParam(c, "userId");
-    await requireStaff(c, id, "admin");
     await withTx(c, async (db) => {
       await lockFundraiser(db, id);
+      await requireStaff(c, id, "admin");
       await db.query("DELETE FROM fundraiser_staff WHERE fundraiser_id = $1 AND user_id = $2", [id, userId]);
       await requireAnAdmin(db, id);
     });
@@ -383,7 +384,11 @@ async function lockFundraiser(db: Client, fundraiserId: number) {
 }
 
 async function requireAnAdmin(db: Client, fundraiserId: number) {
-  const { rows } = await db.query("SELECT 1 FROM fundraiser_staff WHERE fundraiser_id = $1 AND role = 'admin' LIMIT 1", [fundraiserId]);
+  const { rows } = await db.query(
+    `SELECT 1 FROM fundraiser_staff s JOIN users u ON u.id = s.user_id
+     WHERE s.fundraiser_id = $1 AND s.role = 'admin' AND u.status = 'A' LIMIT 1`,
+    [fundraiserId],
+  );
   if (!rows.length) fail(409, "募資活動至少需要一位負責人");
 }
 

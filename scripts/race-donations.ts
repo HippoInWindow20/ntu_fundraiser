@@ -3,9 +3,9 @@
 // negative, and every successful donation must be reflected exactly once in amount_raised.
 //
 // Usage: npm run race   (with `npm run dev` running and the docker DB up)
-import { randomInt } from "node:crypto";
 import pg from "pg";
 import { APP_URL, DATABASE_URL } from "./env.ts";
+import { createTestUser } from "./test-user.ts";
 
 const REQUESTS_PER_USER = 30;
 const AMOUNT = 50;
@@ -14,27 +14,7 @@ const BALANCE = 1000; // covers 20 of the 30 requests per user
 const db = new pg.Client({ connectionString: DATABASE_URL });
 await db.connect();
 
-async function newUser(tag: string) {
-  const studentId = `b12${randomInt(100, 999)}${randomInt(100, 999)}`;
-  const res = await fetch(`${APP_URL}/api/auth/sign-up/email`, {
-    method: "POST",
-    headers: { "content-type": "application/json", origin: APP_URL },
-    body: JSON.stringify({
-      email: `${studentId}@ntu.edu.tw`,
-      password: "password123",
-      name: `race ${tag}`,
-      studentId,
-      fname: tag,
-      lname: "race",
-      telNo: "0900000000",
-    }),
-  });
-  if (!res.ok) throw new Error(`sign up failed: ${res.status} ${await res.text()}`);
-  const { user } = (await res.json()) as { user: { id: string } };
-  const cookie = res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
-  await db.query("UPDATE users SET account_balance = $2 WHERE id = $1", [user.id, BALANCE]);
-  return { id: Number(user.id), cookie };
-}
+const newUser = (tag: string) => createTestUser(db, `race ${tag}`, BALANCE);
 
 const { rows } = await db.query<{ fundraiser_id: number; amount_raised: number }>(
   "SELECT fundraiser_id, amount_raised FROM fundraiser WHERE status = 'A' AND (ends_at IS NULL OR ends_at > now()) ORDER BY fundraiser_id LIMIT 1",

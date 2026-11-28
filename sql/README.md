@@ -15,7 +15,7 @@ The final report should be updated to match these changes.
 | `USER` | no password, no `STATUS` | `status` {A active, D deleted}; password hash lives in better-auth's `account` table | soft delete; the ER diagram had `status` but the data dictionary didn't |
 | `USER` | — | `email_verified`, `banned`, `ban_reason`, `ban_expires`, `created_at`, `updated_at` | required by better-auth and its admin plugin (`banned` = admin suspension) |
 | `USER.STUDENT_ID` | NOT NULL | NOT NULL + CHECK on the format; unique among **active** users (partial unique index) | a student can register again after deleting their account |
-| `USER.EMAIL` | any address | must be `<student id>@ntu.edu.tw`; `email_verified` flips when the student clicks the verification link | owning the NTU mailbox proves being that student (NTU SSO is not available); only verified, non-banned accounts receive the semester grant |
+| `USER.EMAIL` | any address | must be `<student id>@ntu.edu.tw`; registration sets a random password and mails a set-password link, and `email_verified` becomes true when the password is set through it | owning the NTU mailbox proves being that student (NTU SSO is not available). Nobody can pre-claim another student's account, because the real student can always take it over through the link. Only verified accounts can sign in, and only verified, non-banned accounts receive the semester grant |
 | New tables | — | `session`, `account`, `verification` | better-auth (login sessions, credentials, tokens), 16 tables in total |
 | `FUNDRAISER_STAFF.ROLE` | `VARCHAR(200)`, meaning "Image URL", domain on `USER_ID` [1, 20] | `VARCHAR(20)` {admin, staff} | typos in the data dictionary |
 | `MILESTONE.SEQ_ID`, `TIER.MIN_AMT` | mixed names | `seq_no`, `min_amount` everywhere | consistency with the relational schema figure |
@@ -43,6 +43,10 @@ becomes "已刪除的使用者", the email becomes `deleted-<id>@deleted.invalid
 avatar are cleared. It also deletes the sessions and credentials. The donations, comments and top-ups
 stay, attributed to the anonymised row. `student_id` is kept because the row still accounts for
 university-funded credits, but no query that shows other users returns it for a deleted account.
+Deletion is refused while the user is the only active admin of a fundraiser, or has a PayUNi order
+started within the last hour. Older pending orders are marked failed. A payment that still
+arrives for a deleted account is never credited: it leaves an `S` transaction_event on an `F` topup,
+which marks it for a manual refund.
 
 ### Derived attributes
 
