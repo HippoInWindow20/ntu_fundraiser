@@ -1,0 +1,49 @@
+# Schema notes
+
+`001_schema.sql` implements the relational schema from the proposal (Figure 2 and Appendix 1).
+`002_indexes.sql` holds the secondary indexes, kept separate so they can be benchmarked
+(`npm run db:benchmark`, results in `docs/benchmark.md`). `analytics/` holds the analysis queries
+that the admin dashboard runs.
+
+## Differences from the proposal's data dictionary
+
+The final report should be updated to match these changes.
+
+| Where | Proposal | Implemented | Why |
+|---|---|---|---|
+| `USER` | table `USER`, PK `USER_ID` | table `users`, PK `id` | `USER` is reserved in PostgreSQL; better-auth expects `id` |
+| `USER` | no password, no `STATUS` | `status` {A active, D deleted}; password hash lives in better-auth's `account` table | soft delete; the ER diagram had `status` but the data dictionary didn't |
+| `USER` | — | `email_verified`, `banned`, `ban_reason`, `ban_expires`, `created_at`, `updated_at` | required by better-auth and its admin plugin (`banned` = admin suspension) |
+| `USER.STUDENT_ID` | NOT NULL | NOT NULL + CHECK on the format; unique among **active** users (partial unique index) | a student can register again after deleting their account |
+| New tables | — | `session`, `account`, `verification` | better-auth (login sessions, credentials, tokens), 16 tables in total |
+| `FUNDRAISER_STAFF.ROLE` | `VARCHAR(200)`, meaning "Image URL", domain on `USER_ID` [1, 20] | `VARCHAR(20)` {admin, staff} | typos in the data dictionary |
+| `MILESTONE.SEQ_ID`, `TIER.MIN_AMT` | mixed names | `seq_no`, `min_amount` everywhere | consistency with the relational schema figure |
+| `TIER` | PK unspecified | PK (`fundraiser_id`, `seq_no`) | same as `MILESTONE` |
+| `COMMENT_*.TITLE` | NOT NULL | nullable | comments in the UI have no title field |
+| `COMMENT_*.CONTENT`, `POST.CONTENT` | nullable | NOT NULL | an empty comment or post is meaningless |
+| `TOPUP.STATUS` | {S, F} | {P, S, F} | PayUNi confirms asynchronously, so an order is Pending until notify/return arrives |
+| `TOPUP` | — | `type` {P PayUNi payment, G semester grant} | the 1000-credit semester grant needs a record in the credit history |
+| Creator of a fundraiser | `CREATED_BY` | `created_by` stays the display name of the group/person; the creator is the first `fundraiser_staff` row with role `admin` | `CREATED_BY` is a name, not a user FK |
+| Referential triggers | everything `ON DELETE CASCADE` | see below | the course brief warns that cascading deletes destroy history |
+
+### Delete behaviour
+
+Users, fundraisers, posts and comments are never physically deleted. Their `status` changes
+instead (users `D`, fundraisers `D` removed / `C` closed, posts and comments `D`). Every foreign key that
+points at them from historical data is `ON DELETE RESTRICT`, so a stray `DELETE` fails instead of
+taking donations with it. The affected tables are `donation`, `topup`, `transaction_event`, `report`,
+`post`, `comment_*`.
+
+`CASCADE` is kept only where the child rows have no meaning without the parent: `fundraiser_image`,
+`fundraiser_staff`, `milestone`, `tier`, and better-auth's `session` / `account`.
+
+Deleting an account (`DELETE /api/me`) sets `status = 'D'` and clears personal data: the name becomes
+"已刪除的使用者", the email becomes `deleted-<id>@deleted.invalid`, and the phone number is cleared.
+It also deletes the sessions and credentials. The donations, comments and top-ups stay, attributed
+to the anonymised row.
+
+### Derived attributes
+
+As argued in the proposal's normalization section, `fundraiser.amount_raised` and
+`milestone.status` are stored rather than computed. Both are updated inside the donation
+transaction, so they cannot drift. `scripts/seed.ts` and the race test check that invariant.

@@ -1,1 +1,129 @@
-# ntu_fundraiser
+# NTU FUN — 臺大學生群眾募資平台
+
+115-1 資料庫管理期末專案 · Group 15（b13705017 Chiu Chin-Yu、b13705045 Yeh Chang I、b13705053 Hsu Chin-Cheng）
+
+每位臺大學生每學期會獲得 1000 點，可以用點數支持同學的夢想：社團成發、創業點子、公益服務隊、一場追夢旅程。發起人可以設定里程碑與支持者等級、發布進度動態、邀請團隊成員；支持者可以贊助、留言、檢舉不當活動；平台管理員負責審核檢舉、發放學期點數，並透過數據分析掌握平台營運狀況。
+
+- **前端**：React + Tailwind CSS + shadcn/ui（`src/web`）
+- **後端**：Cloudflare Workers + Hono（`src/worker`），登入使用 better-auth
+- **關聯式資料庫**：PostgreSQL（正式環境為 Neon，透過 Hyperdrive 連線）
+- **NoSQL 資料庫**：MongoDB（瀏覽與搜尋行為紀錄），經由 Durable Object 寫入
+- **金流**：統一金流 PAYUNi UPP（沙盒）
+
+系統設計細節請見 [`sql/README.md`](sql/README.md)（資料表與提案的差異）、[`docs/implementation-notes.md`](docs/implementation-notes.md)（十個主要功能的 SQL、交易與併行控制、NoSQL 設計）與 [`docs/benchmark.md`](docs/benchmark.md)（索引效能比較）。
+
+## 本機安裝與執行
+
+需要 Node.js 22 以上與 Docker（Docker Desktop 或 OrbStack）。
+
+```bash
+npm install
+cp .dev.vars.example .dev.vars        # 本機設定（PayUNi 測試金鑰可先用範例值）
+npm run db:up                         # 啟動 PostgreSQL (port 54329) 與 MongoDB (port 27017)
+```
+
+接著二選一載入資料：
+
+```bash
+# A. 從備份還原（最快，與報告中的數據一致）
+docker compose exec -T postgres pg_restore -U ntufun -d ntufun --no-owner --clean --if-exists < db/backup/ntufun.dump
+docker compose exec -T mongo mongorestore --gzip --archive --drop < db/backup/mongo.archive.gz
+
+# B. 重新產生（約 30 秒；--small 為開發用小資料集）
+npm run db:migrate -- --only 001
+npm run db:seed
+npm run mongo:seed
+```
+
+啟動開發伺服器（Vite + 本機 Workers runtime）：
+
+```bash
+npm run dev                           # http://localhost:5173
+```
+
+### 示範帳號
+
+所有帳號的密碼都是 `password123`。
+
+| 帳號 | 身分 |
+|---|---|
+| `admin@ntufun.tw` | 平台管理員（檢舉審核、使用者停權、學期點數發放、數據分析） |
+| `organizer@ntu.edu.tw` | 發起人，管理三個熱門募資活動 |
+| `supporter@ntu.edu.tw` | 一般學生，有剩餘點數可以贊助 |
+| `<學號>@ntu.edu.tw` | 其餘三萬名模擬學生，例如 `b15408001@ntu.edu.tw` |
+
+## 示範流程
+
+1. **瀏覽與搜尋**：首頁可依「進行中／已結束」與「最新／熱門／募得最多／即將結束」篩選，或搜尋「吉他」、「服務隊」。
+2. **贊助（併行控制示範）**：用兩個瀏覽器（或一般視窗＋無痕視窗）分別登入 `supporter@ntu.edu.tw` 與任一學生帳號，打開同一個募資活動，同時按下贊助。兩邊的募得金額與贊助紀錄會在 5 秒內同步更新，餘額不會變成負數。也可以直接執行壓力測試：
+   ```bash
+   npm run race          # 兩位使用者同時送出 60 筆贊助，驗證餘額與總額一致
+   ```
+3. **發起與管理**：以 `organizer@ntu.edu.tw` 登入 →「我的募資」→「管理」，可編輯內容、里程碑與支持者等級、發布動態、邀請成員（輸入對方 Email 或學號）、查看支持者與其等級。
+4. **儲值**：「點數錢包」→「前往付款」會導向 PAYUNi 付款頁。本機無法接收 PAYUNi 的背景通知，可用模擬器驗證整個流程（加解密、notify／return、重送、竄改）：
+   ```bash
+   npm run payuni:sim
+   ```
+5. **管理後台**：以 `admin@ntufun.tw` 登入 → 右上角選單「管理後台」：處理檢舉（駁回或下架）、停權使用者、發放學期點數，以及「數據分析」頁的各項分析（SQL 與 MongoDB）。
+
+## 常用指令
+
+| 指令 | 說明 |
+|---|---|
+| `npm run dev` | 開發伺服器（前端＋Worker） |
+| `npm run build` / `npm run typecheck` | 建置／型別檢查 |
+| `npm run db:migrate` | 套用 `sql/` 下尚未執行的 migration |
+| `npm run db:seed [-- --small] [-- --no-indexes]` | 產生 PostgreSQL 資料 |
+| `npm run mongo:seed` | 依 PostgreSQL 資料產生 MongoDB 行為紀錄 |
+| `npm run db:benchmark` | 有／無索引的查詢效能比較，輸出 `docs/benchmark.md` |
+| `npm run db:backup` | 匯出 `db/backup/`（pg_dump＋mongodump） |
+| `npm run race` | 併行贊助測試 |
+| `npm run payuni:sim` | PAYUNi 回呼模擬測試 |
+
+## 部署到 Cloudflare（Neon + MongoDB Atlas）
+
+以下步驟會建立雲端資源，請自行執行。
+
+1. **Neon**：建立專案，取得連線字串（direct / unpooled），載入資料：
+   ```bash
+   pg_restore --no-owner --no-privileges --clean --if-exists -d "$NEON_DIRECT_URL" db/backup/ntufun.dump
+   # 或：DATABASE_URL="$NEON_DIRECT_URL" npm run db:migrate && DATABASE_URL="$NEON_DIRECT_URL" npm run db:seed
+   ```
+2. **MongoDB Atlas**：建立 M0 叢集，Network Access 允許 `0.0.0.0/0`（Workers 沒有固定 IP），載入資料：
+   ```bash
+   mongorestore --uri "$ATLAS_URI" --gzip --archive=db/backup/mongo.archive.gz --drop
+   ```
+3. **Hyperdrive**：
+   ```bash
+   npx wrangler hyperdrive create ntufun-db --connection-string="$NEON_DIRECT_URL"
+   ```
+   把輸出的 id 填入 `wrangler.jsonc` 的 `hyperdrive[0].id`。
+4. **Secrets**：
+   ```bash
+   npx wrangler secret put MONGODB_URI          # Atlas 連線字串（含資料庫名稱 /ntufun）
+   npx wrangler secret put BETTER_AUTH_SECRET   # 隨機長字串，例如 openssl rand -base64 32
+   npx wrangler secret put BETTER_AUTH_URL      # 部署後的網址，例如 https://ntu-fundraiser.<account>.workers.dev
+   npx wrangler secret put PAYUNI_MER_ID
+   npx wrangler secret put PAYUNI_HASH_KEY
+   npx wrangler secret put PAYUNI_HASH_IV
+   ```
+5. **部署**：`npm run build && npx wrangler deploy`
+6. **PAYUNi 沙盒**：NotifyURL／ReturnURL 由系統依部署網址自動帶入（`/api/payuni/notify`、`/api/payuni/return`），在沙盒後台確認商店代號與金鑰一致即可測試信用卡儲值。正式環境請把 `wrangler.jsonc` 的 `PAYUNI_API_URL` 改為 `https://api.payuni.com.tw/api/upp`。
+
+### 免費方案注意事項
+
+- Workers 免費方案每個請求的 CPU 時間上限為 10 ms。密碼雜湊改用 WebCrypto 原生的 PBKDF2（50,000 次，本機約 5 ms），避免 better-auth 預設 scrypt 超時；若正式環境偶爾出現 CPU 超時，可降低 `src/shared/password.ts` 的 `PBKDF2_ITERATIONS`（既有雜湊仍可驗證）或改用付費方案。
+- 資料量配合免費額度：PostgreSQL 約 160 MB（Neon 0.5 GB），MongoDB 約 200 MB（Atlas M0 512 MB）。
+
+## 專案結構
+
+```
+src/web/        React 前端（pages/、components/、lib/）
+src/worker/     Hono API（routes/）、better-auth、Durable Object（event-sink.ts）、PAYUNi
+src/shared/     前後端與腳本共用（密碼雜湊、PAYUNi 加解密、學號格式）
+sql/            schema、索引、分析查詢
+scripts/        migration、資料產生、備份、效能與併行測試
+db/backup/      資料庫備份
+docs/           實作筆記與效能測試結果
+report/         計畫書與報告
+```
