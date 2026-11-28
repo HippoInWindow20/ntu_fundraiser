@@ -24,7 +24,7 @@ import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { api, post } from "@/lib/api";
-import { credits, date, dateTime, isEnded, remaining } from "@/lib/format";
+import { credits, date, dateTime, isEnded, num, remaining } from "@/lib/format";
 import { useMe } from "@/lib/hooks";
 import type { Comment, FundraiserDetail, Post } from "@/lib/types";
 
@@ -97,7 +97,7 @@ export function FundraiserPage() {
             <div className="grid grid-cols-2 gap-2 text-sm">
               <div className="flex items-center gap-1.5">
                 <Users className="size-4 text-muted-foreground" />
-                {f.supporter_count} 位支持者
+                {num(f.supporter_count)} 位支持者
               </div>
               <div className="flex items-center gap-1.5">
                 <CalendarClock className="size-4 text-muted-foreground" />

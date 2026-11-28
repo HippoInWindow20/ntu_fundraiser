@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { withTx } from "../db";
 import type { AppEnv } from "../types";
-import { requireUser } from "../util";
+import { fail, requireUser } from "../util";
 
 export const me = new Hono<AppEnv>()
   .get("/", async (c) => {
@@ -14,7 +14,8 @@ export const me = new Hono<AppEnv>()
        FROM users WHERE id = $1`,
       [user.id],
     );
-    return c.json(rows[0]);
+    // A cached session cookie can outlive its user row (e.g. after the database is reseeded).
+    return rows[0] ? c.json(rows[0]) : fail(401, "請重新登入");
   })
 
   .patch(

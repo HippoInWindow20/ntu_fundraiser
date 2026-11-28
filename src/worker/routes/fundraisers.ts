@@ -38,9 +38,17 @@ const SORT_SQL = {
   new: "f.created_at DESC",
   raised: "f.amount_raised DESC",
   ending: "f.ends_at ASC NULLS LAST",
-  // Most donors in the last 30 days.
-  popular: "(SELECT COUNT(*) FROM donation d WHERE d.fundraiser_id = f.fundraiser_id AND d.status = 'S' AND d.created_at > now() - interval '30 days') DESC",
+  // Most donations in the last 30 days (see POPULAR_JOIN).
+  popular: "COALESCE(r.recent_donations, 0) DESC",
 } as const;
+
+// Aggregating recent donations once and joining is ~2x faster than a correlated subquery per
+// fundraiser with indexes, and ~100x faster without them (docs/benchmark.md).
+const POPULAR_JOIN = `LEFT JOIN (
+    SELECT fundraiser_id, COUNT(*) AS recent_donations FROM donation
+    WHERE status = 'S' AND created_at > now() - interval '30 days'
+    GROUP BY fundraiser_id
+  ) r ON r.fundraiser_id = f.fundraiser_id`;
 
 async function replaceImages(db: Client, fundraiserId: number, images: string[]) {
   await db.query("DELETE FROM fundraiser_image WHERE fundraiser_id = $1", [fundraiserId]);
@@ -99,7 +107,7 @@ export const fundraisers = new Hono<AppEnv>()
               (SELECT MIN(goal_amt) FROM milestone m WHERE m.fundraiser_id = f.fundraiser_id AND m.status = 'F') AS next_goal,
               (SELECT MAX(goal_amt) FROM milestone m WHERE m.fundraiser_id = f.fundraiser_id) AS top_goal,
               COUNT(*) OVER () AS total
-       FROM fundraiser f
+       FROM fundraiser f ${sort === "popular" ? POPULAR_JOIN : ""}
        WHERE ${where.join(" AND ")}
        ORDER BY ${SORT_SQL[sort]}, f.fundraiser_id DESC
        LIMIT $${args.length - 1} OFFSET $${args.length}`,
