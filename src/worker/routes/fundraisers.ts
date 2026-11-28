@@ -131,6 +131,7 @@ export const fundraisers = new Hono<AppEnv>()
   .post("/", zValidator("json", fundraiserBody), async (c) => {
     const user = requireUser(c);
     const body = c.req.valid("json");
+    if (body.endsAt && new Date(body.endsAt).getTime() <= Date.now()) fail(422, "截止時間必須在未來");
     const id = await withTx(c, async (db) => {
       // The creator becomes the first admin, so they must still be active when this commits
       // (account deletion holds this lock while it checks the user's fundraisers).

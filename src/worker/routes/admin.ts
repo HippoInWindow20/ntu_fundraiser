@@ -69,9 +69,18 @@ export const admin = new Hono<AppEnv>()
 
   .patch("/fundraisers/:id", zValidator("json", z.object({ status: z.enum(["A", "C", "D"]) })), async (c) => {
     const id = idParam(c);
+    const { status } = c.req.valid("json");
     const db = await c.var.db();
-    const { rowCount } = await db.query("UPDATE fundraiser SET status = $2 WHERE fundraiser_id = $1", [id, c.req.valid("json").status]);
-    if (!rowCount) fail(404, "找不到募資活動");
+    // Same rule as the organizer's reopen: an active fundraiser needs a deadline in the future.
+    const { rowCount } = await db.query(
+      `UPDATE fundraiser SET status = $2
+       WHERE fundraiser_id = $1 AND ($2 <> 'A' OR ends_at IS NULL OR ends_at > now())`,
+      [id, status],
+    );
+    if (!rowCount) {
+      const { rows } = await db.query("SELECT 1 FROM fundraiser WHERE fundraiser_id = $1", [id]);
+      fail(rows.length ? 422 : 404, rows.length ? "截止時間已過，需先由負責人設定新的截止時間" : "找不到募資活動");
+    }
     return c.json({ ok: true });
   })
 
