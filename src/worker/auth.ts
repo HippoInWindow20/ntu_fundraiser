@@ -134,7 +134,7 @@ export type Auth = ReturnType<typeof createAuth>;
  * prints it to the Worker log so it can be opened by hand.
  */
 async function sendMail(env: Env, to: string, subject: string, text: string, url: string) {
-  const key = (env as { RESEND_API_KEY?: string }).RESEND_API_KEY;
+  const key = env.RESEND_API_KEY;
   if (!key) {
     console.log(`[email] ${to} · ${subject}: ${url}`);
     return;
@@ -143,7 +143,7 @@ async function sendMail(env: Env, to: string, subject: string, text: string, url
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
     body: JSON.stringify({
-      from: (env as { MAIL_FROM?: string }).MAIL_FROM ?? "NTU FUN <noreply@ntufun.tw>",
+      from: env.MAIL_FROM || "NTU FUN <noreply@ntufun.tw>",
       to,
       subject,
       html: `<p>${text}</p><p><a href="${url}">${url}</a></p>`,
