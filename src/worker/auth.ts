@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { admin } from "better-auth/plugins";
 import { createMiddleware } from "hono/factory";
+import { WorkerMailer } from "worker-mailer";
 import type { Pool } from "pg";
 import { STUDENT_ID_RE, ntuEmail } from "../shared/validation";
 import { hashPassword, verifyPassword } from "../shared/password";
@@ -130,28 +131,30 @@ function createAuth(env: Env, pool: Pool) {
 export type Auth = ReturnType<typeof createAuth>;
 
 /**
- * Sends a link through Resend when RESEND_API_KEY is configured; otherwise (local development)
- * prints it to the Worker log so it can be opened by hand.
+ * Sends a link through Gmail SMTP (smtp.gmail.com:465, TLS) with an app password when
+ * GMAIL_USER / GMAIL_APP_PASSWORD are configured; otherwise (local development) prints it to
+ * the Worker log so it can be opened by hand.
  */
 async function sendMail(env: Env, to: string, subject: string, text: string, url: string) {
-  const key = env.RESEND_API_KEY;
-  if (!key) {
+  const user = env.GMAIL_USER;
+  const password = env.GMAIL_APP_PASSWORD?.replace(/\s+/g, ""); // Google shows it as "abcd efgh ijkl mnop"
+  if (!user || !password) {
     console.log(`[email] ${to} · ${subject}: ${url}`);
     return;
   }
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({
-      from: env.MAIL_FROM || "NTU FUN <noreply@ntufun.tw>",
-      to,
-      subject,
-      html: `<p>${text}</p><p><a href="${url}">${url}</a></p>`,
-    }),
-  });
-  if (!res.ok) {
-    const detail = await res.text();
-    console.error("email failed", res.status, detail);
+  try {
+    await WorkerMailer.send(
+      { host: "smtp.gmail.com", port: 465, secure: true, authType: "plain", credentials: { username: user, password } },
+      {
+        from: { name: env.MAIL_FROM_NAME || "NTU FUN", email: user }, // Gmail always sends as the account itself
+        to,
+        subject,
+        text: `${text}\n${url}`,
+        html: `<p>${text}</p><p><a href="${url}">${url}</a></p>`,
+      },
+    );
+  } catch (err) {
+    console.error("email failed", err);
     throw new APIError("BAD_GATEWAY", { message: "寄送 Email 失敗，請稍後再試" });
   }
 }

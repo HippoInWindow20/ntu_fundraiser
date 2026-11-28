@@ -108,9 +108,10 @@ npm run dev                           # http://localhost:5173
    npx wrangler secret put PAYUNI_MER_ID
    npx wrangler secret put PAYUNI_HASH_KEY
    npx wrangler secret put PAYUNI_HASH_IV
-   npx wrangler secret put RESEND_API_KEY       # 選用：用 Resend 寄送設定密碼信；未設定時連結只會寫在 Worker log
+   npx wrangler secret put GMAIL_USER           # 寄送設定密碼信的 Gmail 帳號，例如 ntufun.noreply@gmail.com
+   npx wrangler secret put GMAIL_APP_PASSWORD   # 該帳號的應用程式密碼（需先開啟兩步驟驗證）
    ```
-   使用 Resend 時，可以在 `wrangler.toml` 的 `[vars]` 加上 `MAIL_FROM`（例如 `"NTU FUN <noreply@你的網域>"`，網域需先在 Resend 驗證）。
+   應用程式密碼在 Google 帳戶 →「安全性」→「兩步驟驗證」開啟後 →「應用程式密碼」產生（16 碼）。未設定時不會寄信，連結只會寫在 Worker log，新使用者將無法完成註冊。寄件人顯示名稱可用 `[vars]` 的 `MAIL_FROM_NAME` 調整（預設「NTU FUN」）；Gmail 一般帳號每天約可寄 500 封。
 5. **部署**：`npm run build && npx wrangler deploy`
 6. **PAYUNi 沙盒**：NotifyURL／ReturnURL 由系統依部署網址自動帶入（`/api/payuni/notify`、`/api/payuni/return`），在沙盒後台確認商店代號與金鑰一致即可測試信用卡儲值。正式環境請把 `wrangler.toml` 的 `PAYUNI_API_URL` 改為 `https://api.payuni.com.tw/api/upp`。
 
