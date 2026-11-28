@@ -1,6 +1,6 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
-import type { Client } from "pg";
+import type { PoolClient as Client } from "pg";
 import { z } from "zod";
 import { withTx } from "../db";
 import type { AppEnv } from "../types";
@@ -59,7 +59,7 @@ async function replaceMilestones(db: Client, fundraiserId: number, list: z.infer
     // Derived status: reached if the fundraiser already raised at least the goal.
     await db.query(
       `INSERT INTO milestone (fundraiser_id, seq_no, name, description, goal_amt, status)
-       SELECT $1, n, name, description, goal, CASE WHEN goal <= f.amount_raised THEN 'R' ELSE 'F' END
+       SELECT $1, t.n, t.name, t.description, t.goal, CASE WHEN t.goal <= f.amount_raised THEN 'R' ELSE 'F' END
        FROM unnest($2::text[], $3::text[], $4::int[]) WITH ORDINALITY AS t(name, description, goal, n)
        JOIN fundraiser f ON f.fundraiser_id = $1`,
       [fundraiserId, sorted.map((m) => m.name), sorted.map((m) => m.description), sorted.map((m) => m.goalAmt)],
@@ -170,16 +170,19 @@ export const fundraisers = new Hono<AppEnv>()
     const myTier = [...tiers.rows].reverse().find((t) => myTotal >= t.min_amount) ?? null;
     const myRole = user ? (staff.rows.find((s) => s.user_id === user.id)?.role ?? null) : null;
 
-    logEvent(c, {
-      type: "view",
-      fundraiser_id: id,
-      user_id: user?.id ?? null,
-      session_id: browserSession(c),
-      src: c.req.query("src") ?? null,
-      q: c.req.query("q") ?? null,
-      ua: c.req.header("user-agent") ?? null,
-      ts: new Date(),
-    });
+    // The page polls for live totals with poll=1; only the initial load counts as a view.
+    if (c.req.query("poll") !== "1") {
+      logEvent(c, {
+        type: "view",
+        fundraiser_id: id,
+        user_id: user?.id ?? null,
+        session_id: browserSession(c),
+        src: c.req.query("src") ?? null,
+        q: c.req.query("q") ?? null,
+        ua: c.req.header("user-agent") ?? null,
+        ts: new Date(),
+      });
+    }
 
     return c.json({
       ...f,

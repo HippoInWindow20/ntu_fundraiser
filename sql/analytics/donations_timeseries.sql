@@ -1,6 +1,6 @@
 -- Donation volume per day/week in a date range (Asia/Taipei calendar).
 -- $1 from (timestamptz), $2 to (timestamptz), $3 bucket: 'day' | 'week'
-SELECT date_trunc($3, created_at AT TIME ZONE 'Asia/Taipei')::date AS bucket,
+SELECT date_trunc($3, created_at AT TIME ZONE 'Asia/Taipei')::date::text AS bucket,
        COUNT(*)::int                AS donations,
        SUM(amount)::int             AS amount,
        COUNT(DISTINCT user_id)::int AS donors

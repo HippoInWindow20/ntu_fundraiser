@@ -1,4 +1,4 @@
-import type { Client } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type { Auth } from "./auth";
 
 export interface SessionUser {
@@ -12,8 +12,10 @@ export interface SessionUser {
 export type AppEnv = {
   Bindings: Env;
   Variables: {
-    /** Lazily connects one pg client per request (through Hyperdrive). */
-    db: () => Promise<Client>;
+    /** Per-request pool (through Hyperdrive), shared with better-auth. */
+    pool: Pool;
+    /** The request's dedicated connection, checked out on first use. */
+    db: () => Promise<PoolClient>;
     auth: Auth;
     user: SessionUser | null;
     sessionId: string;

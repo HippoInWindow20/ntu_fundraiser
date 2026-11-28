@@ -2,7 +2,7 @@ import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { admin } from "better-auth/plugins";
 import { createMiddleware } from "hono/factory";
-import { Pool } from "pg";
+import type { Pool } from "pg";
 import { STUDENT_ID_RE } from "../shared/validation";
 import { hashPassword, verifyPassword } from "../shared/password";
 import type { AppEnv, SessionUser } from "./types";
@@ -80,10 +80,11 @@ function createAuth(env: Env, pool: Pool) {
       },
       session: {
         create: {
-          // Soft-deleted accounts (status D) can no longer sign in.
+          // Soft-deleted accounts (status D) can no longer sign in. Runs on its own pooled
+          // connection: during sign-up the new user row is not committed yet and simply isn't found.
           before: async (session) => {
             const { rows } = await pool.query("SELECT status FROM users WHERE id = $1", [session.userId]);
-            if (rows[0]?.status !== "A") throw new APIError("FORBIDDEN", { message: "帳號已停用" });
+            if (rows[0] && rows[0].status !== "A") throw new APIError("FORBIDDEN", { message: "帳號已停用" });
           },
         },
       },
@@ -102,24 +103,20 @@ function createAuth(env: Env, pool: Pool) {
 export type Auth = ReturnType<typeof createAuth>;
 
 /**
- * better-auth needs bindings, which only exist per request, so the instance (and its
- * one-connection pool) is created per request and the pool closed afterwards.
+ * better-auth needs bindings, which only exist per request, so the instance is created per
+ * request on the request's pool (see db.ts). The pool has more than one connection because
+ * the session hook above queries while better-auth may be holding one in a transaction.
  */
 export const authMiddleware = createMiddleware<AppEnv>(async (c, next) => {
-  const pool = new Pool({ connectionString: c.env.HYPERDRIVE.connectionString, max: 1 });
-  const auth = createAuth(c.env, pool);
+  const auth = createAuth(c.env, c.var.pool);
   c.set("auth", auth);
-  try {
-    if (!c.req.path.startsWith("/api/auth/")) {
-      const session = await auth.api.getSession({ headers: c.req.raw.headers });
-      c.set("user", session ? toSessionUser(session.user) : null);
-    } else {
-      c.set("user", null);
-    }
-    await next();
-  } finally {
-    c.executionCtx.waitUntil(pool.end().catch(() => {}));
+  if (!c.req.path.startsWith("/api/auth/")) {
+    const session = await auth.api.getSession({ headers: c.req.raw.headers });
+    c.set("user", session ? toSessionUser(session.user) : null);
+  } else {
+    c.set("user", null);
   }
+  await next();
 });
 
 function toSessionUser(u: Record<string, unknown>): SessionUser {

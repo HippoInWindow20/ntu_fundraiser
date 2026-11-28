@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
-import type { Client } from "pg";
+import type { PoolClient as Client } from "pg";
 import type { BehaviorEvent } from "./event-sink";
 import type { AppEnv, SessionUser } from "./types";
 
