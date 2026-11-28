@@ -13,12 +13,17 @@ export const wallet = new Hono<AppEnv>()
   .post("/topups", zValidator("json", z.object({ amount: z.number().int().min(10).max(50_000) })), async (c) => {
     const user = requireUser(c);
     const { amount } = c.req.valid("json");
-    const db = await c.var.db();
-    const { rows } = await db.query<{ order_id: number }>(
-      "INSERT INTO topup (user_id, amount, status, type) VALUES ($1, $2, 'P', 'P') RETURNING order_id",
-      [user.id, amount],
-    );
-    const orderId = rows[0]!.order_id;
+    // Lock the user first (as account deletion does): an order is never created for an account
+    // that is being deleted, and a deletion always sees orders created before it.
+    const orderId = await withTx(c, async (db) => {
+      const { rows: u } = await db.query("SELECT 1 FROM users WHERE id = $1 AND status = 'A' FOR UPDATE", [user.id]);
+      if (!u.length) fail(403, "帳號已停用");
+      const { rows } = await db.query<{ order_id: number }>(
+        "INSERT INTO topup (user_id, amount, status, type) VALUES ($1, $2, 'P', 'P') RETURNING order_id",
+        [user.id, amount],
+      );
+      return rows[0]!.order_id;
+    });
     const origin = new URL(c.req.url).origin;
     const encrypted = await encryptInfo(keys(c.env), {
       MerID: c.env.PAYUNI_MER_ID,

@@ -280,7 +280,9 @@ Findings:
 | PayUNi sends notify and return, possibly twice, possibly out of order | credits added twice, or a payment lost after a failure report | the order row is locked; only the `UPDATE topup … SET status = 'S' WHERE status IN ('P','F')` that actually changes the row credits the balance (idempotent), and a failure never downgrades `S` |
 | Two admins press "grant semester credits" | double grant | `pg_advisory_xact_lock` + a 30-day check inside the transaction |
 | Grant runs while an account is being deleted | credits granted to a deleted account | the grant selects eligible users `FOR UPDATE`, so it waits for the deletion and re-checks `status = 'A'` on the committed row |
-| Two staff edit the same post | the later save silently overwrites | optimistic concurrency: `UPDATE post … WHERE last_modified_at = $seen`; 0 rows → HTTP 409, and the UI reloads |
+| Two staff edit the same post | the later save silently overwrites | optimistic concurrency: `UPDATE post … WHERE last_modified_at = $seen`; 0 rows → HTTP 409, the editor loads the latest version and keeps the draft, so overwriting is a conscious second save |
+| Two admins resolve the same report | a stale "remove" takes down a fundraiser another admin already cleared | `UPDATE report … WHERE status = 'A'`; the second resolution gets 409 |
+| A top-up is created while the account is being deleted | an order (and a real payment) for a deleted account | order creation locks the user row and re-checks `status = 'A'` first, the same lock as deletion |
 | Last staff admin removed or demoted, or two admins removing each other at once | fundraiser without a manager | staff changes lock the fundraiser row (`SELECT … FOR UPDATE`) first, then check "at least one admin remains" in the same transaction |
 | Account deleted or banned while a session is open | requests keep working until the session expires | no session cookie cache: every request re-reads the session row, which deletion and banning remove |
 | Account deleted while a PayUNi payment is in flight | money captured for an account nobody can use | the deletion and the callback both lock the user row first, then the order; deletion is refused while an order from the last hour is pending or failed (a failed order can still be retried and paid); a payment that still arrives for a deleted account is not credited and is flagged for refund, while replays of an already credited order stay successful |
@@ -321,3 +323,5 @@ gets a UUID `_id` when it is logged, and a retried batch skips duplicate-key err
 written batch is never double counted.
 
 **Analyses.** The funnel (A6), searches with no results (A7), and `daily_stats` for daily traffic.
+The daily cron recomputes the last 7 days. The rollup is idempotent (`$merge`), so a day missed
+while MongoDB was down, or events flushed after midnight, get filled in later.

@@ -37,7 +37,8 @@ export const admin = new Hono<AppEnv>()
     const { rows } = await db.query(
       `SELECT r.report_id, r.title, r.content, r.submitted_at, r.status,
               r.fundraiser_id, f.title AS fundraiser_title, f.status AS fundraiser_status,
-              u.display_name AS reporter_name, u.student_id AS reporter_student_id
+              u.display_name AS reporter_name,
+              CASE WHEN u.status = 'A' THEN u.student_id END AS reporter_student_id
        FROM report r JOIN fundraiser f USING (fundraiser_id) JOIN users u ON u.id = r.user_id
        WHERE $1 = 'all' OR r.status = $1
        ORDER BY r.submitted_at
@@ -53,10 +54,11 @@ export const admin = new Hono<AppEnv>()
     const { action } = c.req.valid("json");
     await withTx(c, async (db) => {
       const { rows } = await db.query<{ fundraiser_id: number }>(
-        "UPDATE report SET status = 'R' WHERE report_id = $1 RETURNING fundraiser_id",
+        "UPDATE report SET status = 'R' WHERE report_id = $1 AND status = 'A' RETURNING fundraiser_id",
         [id],
       );
-      const report = rows[0] ?? fail(404, "找不到檢舉");
+      // Two admins with the same report open: only the first resolution applies.
+      const report = rows[0] ?? fail(409, "此檢舉已被處理或不存在");
       if (action === "remove") {
         await db.query("UPDATE fundraiser SET status = 'D' WHERE fundraiser_id = $1", [report.fundraiser_id]);
         await db.query("UPDATE report SET status = 'R' WHERE fundraiser_id = $1 AND status = 'A'", [report.fundraiser_id]);
@@ -81,7 +83,8 @@ export const admin = new Hono<AppEnv>()
       const { q, page } = c.req.valid("query");
       const db = await c.var.db();
       const { rows } = await db.query(
-        `SELECT id, student_id, display_name, email, role, status, banned, ban_reason, account_balance, created_at,
+        `SELECT id, CASE WHEN status = 'A' THEN student_id END AS student_id, display_name, email, role, status,
+                banned, ban_reason, account_balance, created_at,
                 COUNT(*) OVER () AS total
          FROM users
          WHERE $1::text IS NULL OR student_id ILIKE $1 || '%' OR email ILIKE '%' || $1 || '%' OR display_name ILIKE '%' || $1 || '%'

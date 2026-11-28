@@ -55,11 +55,10 @@ export const register = new Hono<AppEnv>().post("/", zValidator("json", body), a
       },
     });
   }
-  try {
-    await auth.api.requestPasswordReset({ body: { email, redirectTo } });
-  } catch (err) {
+  auth.mail.failed = false;
+  await auth.api.requestPasswordReset({ body: { email, redirectTo } });
+  if (auth.mail.failed) {
     // The account exists but is unusable until the mail arrives; registering again resends it.
-    console.error("set-password mail failed", err);
     return c.json({ error: "註冊資料已建立，但寄送設定密碼信失敗，請稍後再按一次註冊或使用「忘記密碼」" }, 502);
   }
   return c.json({ email }, 201);

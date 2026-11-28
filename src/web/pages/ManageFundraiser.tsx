@@ -126,9 +126,19 @@ function PostManager({ fundraiserId }: { fundraiserId: number }) {
       setEditing(null);
       refresh();
     },
-    onError: (err) => {
-      // 409 = someone else edited the post since it was loaded (optimistic concurrency).
-      if (err instanceof ApiError && err.status === 409) refresh();
+    onError: async (err) => {
+      // 409 = someone else edited the post since it was loaded (optimistic concurrency). Load the
+      // latest version so the next save is based on it; the draft text stays in the editor.
+      if (!(err instanceof ApiError && err.status === 409) || editing === "new" || !editing) return;
+      const latest = (await qc.fetchQuery({ queryKey, queryFn: () => api<Post[]>(`/fundraisers/${fundraiserId}/posts`) })).find(
+        (p) => p.post_id === editing.post_id,
+      );
+      if (!latest) {
+        setEditing(null);
+        return toast.error("這則動態已被刪除");
+      }
+      setEditing(latest);
+      toast(`對方的版本：「${latest.title}」。你的草稿仍保留，再次發布會以你的內容覆蓋。`);
     },
   });
   const remove = useMutation({ mutationFn: (postId: number) => del(`/posts/${postId}`), onSuccess: refresh });

@@ -8,7 +8,10 @@ import { hashPassword, verifyPassword } from "../shared/password";
 import type { AppEnv, SessionUser } from "./types";
 
 function createAuth(env: Env, pool: Pool) {
-  return betterAuth({
+  // better-auth logs and swallows errors thrown by mail senders, so delivery failures are
+  // recorded here for callers (routes/register.ts) to check.
+  const mail = { failed: false };
+  const auth = betterAuth({
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
     basePath: "/api/auth",
@@ -25,8 +28,14 @@ function createAuth(env: Env, pool: Pool) {
       autoSignIn: false,
       revokeSessionsOnPasswordReset: true,
       password: { hash: (p) => hashPassword(p), verify: verifyPassword },
-      sendResetPassword: async ({ user, url }) =>
-        sendMail(env, user.email, "NTU FUN 設定密碼", "請點擊以下連結設定 NTU FUN 帳號的密碼（一小時內有效）：", url),
+      sendResetPassword: async ({ user, url }) => {
+        try {
+          await sendMail(env, user.email, "NTU FUN 設定密碼", "請點擊以下連結設定 NTU FUN 帳號的密碼（一小時內有效）：", url);
+        } catch (err) {
+          mail.failed = true;
+          throw err;
+        }
+      },
       onPasswordReset: async ({ user }) => {
         await pool.query("UPDATE users SET email_verified = TRUE, updated_at = now() WHERE id = $1", [user.id]);
       },
@@ -115,6 +124,7 @@ function createAuth(env: Env, pool: Pool) {
       }),
     ],
   });
+  return Object.assign(auth, { mail });
 }
 
 export type Auth = ReturnType<typeof createAuth>;

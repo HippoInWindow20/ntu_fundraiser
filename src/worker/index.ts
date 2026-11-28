@@ -25,6 +25,8 @@ app.use("*", async (c, next) => (c.req.path.startsWith("/api/payuni/") ? next() 
 // Accounts are created through /api/register only (no self-chosen password before the NTU
 // mailbox is proven), so better-auth's own sign-up endpoint is closed.
 app.post("/auth/sign-up/*", (c) => c.json({ error: "Not found" }, 404));
+// Profile edits go through PATCH /api/me (validated, and student_id is never editable).
+app.post("/auth/update-user", (c) => c.json({ error: "Not found" }, 404));
 app.on(["GET", "POST"], "/auth/*", (c) => c.var.auth.handler(c.req.raw));
 
 const routes = app
@@ -49,7 +51,7 @@ export type AppType = typeof routes;
 export default {
   fetch: app.fetch,
 
-  /** Daily: close fundraisers past their end date, and roll up yesterday's MongoDB events. */
+  /** Daily: close fundraisers past their end date, and roll up recent MongoDB events. */
   async scheduled(_controller, env, ctx) {
     const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();
@@ -59,7 +61,11 @@ export default {
     } finally {
       ctx.waitUntil(client.end());
     }
-    const yesterday = new Date(Date.now() + 8 * 3_600_000 - 86_400_000).toISOString().slice(0, 10); // Asia/Taipei
-    await eventSink(env).rollup(yesterday);
+    // Recompute the last 7 days (Asia/Taipei): the rollup is idempotent, so a day missed while
+    // MongoDB was unreachable, or events flushed after midnight, are filled in on later runs.
+    const sink = eventSink(env);
+    for (let daysAgo = 1; daysAgo <= 7; daysAgo++) {
+      await sink.rollup(new Date(Date.now() + 8 * 3_600_000 - daysAgo * 86_400_000).toISOString().slice(0, 10));
+    }
   },
 } satisfies ExportedHandler<Env>;

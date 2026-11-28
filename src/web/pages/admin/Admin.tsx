@@ -58,7 +58,7 @@ interface ReportRow {
   fundraiser_title: string;
   fundraiser_status: "A" | "C" | "D";
   reporter_name: string;
-  reporter_student_id: string;
+  reporter_student_id: string | null;
 }
 
 function Reports() {
@@ -98,8 +98,8 @@ function Reports() {
                   {r.fundraiser_status === "D" && <Badge variant="destructive">已下架</Badge>}
                 </CardTitle>
                 <CardDescription>
-                  針對 <Link to={`/fundraisers/${r.fundraiser_id}`} className="underline">{r.fundraiser_title}</Link> · 由 {r.reporter_name}（
-                  {r.reporter_student_id}）於 {dateTime(r.submitted_at)} 提出
+                  針對 <Link to={`/fundraisers/${r.fundraiser_id}`} className="underline">{r.fundraiser_title}</Link> · 由 {r.reporter_name}
+                  {r.reporter_student_id && `（${r.reporter_student_id}）`}於 {dateTime(r.submitted_at)} 提出
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -130,7 +130,7 @@ function Reports() {
 
 interface UserRow {
   id: number;
-  student_id: string;
+  student_id: string | null;
   display_name: string;
   email: string;
   role: "user" | "admin";
@@ -191,7 +191,7 @@ function Users() {
             <TableBody>
               {users.data.items.map((u) => (
                 <TableRow key={u.id}>
-                  <TableCell className="font-mono text-xs">{u.student_id}</TableCell>
+                  <TableCell className="font-mono text-xs">{u.student_id ?? "—"}</TableCell>
                   <TableCell>
                     {u.display_name} {u.role === "admin" && <Badge variant="outline">管理員</Badge>}
                   </TableCell>
