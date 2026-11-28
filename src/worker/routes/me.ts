@@ -52,15 +52,24 @@ export const me = new Hono<AppEnv>()
     await withTx(c, async (db) => {
       // Same lock order as the PayUNi callback (user, then order), so a payment cannot slip in.
       await db.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [user.id]);
+      // A recent order may still be paid, even after a failure report (the customer can retry on
+      // PayUNi's page), so both pending and recently failed orders block deletion.
       const pending = await db.query(
-        "SELECT 1 FROM topup WHERE user_id = $1 AND status = 'P' AND created_at > now() - interval '1 hour' LIMIT 1",
+        "SELECT 1 FROM topup WHERE user_id = $1 AND type = 'P' AND status IN ('P', 'F') AND created_at > now() - interval '1 hour' LIMIT 1",
         [user.id],
       );
-      if (pending.rows.length) fail(409, "有儲值訂單正在付款中，請等付款完成或一小時後再刪除帳號");
+      if (pending.rows.length) fail(409, "最近一小時內有尚未完成的儲值訂單，請等付款完成或一小時後再刪除帳號");
       // Older pending orders were abandoned on the payment page.
       await db.query("UPDATE topup SET status = 'F' WHERE user_id = $1 AND status = 'P'", [user.id]);
 
-      // A fundraiser must not be left without an active manager.
+      // A fundraiser must not be left without an active manager. Lock the fundraisers first (the
+      // same serialization as staff changes), so two admins deleting their accounts at the same
+      // time cannot each count the other as the remaining admin.
+      await db.query(
+        `SELECT f.fundraiser_id FROM fundraiser f JOIN fundraiser_staff s USING (fundraiser_id)
+         WHERE s.user_id = $1 ORDER BY f.fundraiser_id FOR UPDATE OF f`,
+        [user.id],
+      );
       const orphaned = await db.query<{ title: string }>(
         `SELECT f.title FROM fundraiser_staff s JOIN fundraiser f USING (fundraiser_id)
          WHERE s.user_id = $1 AND s.role = 'admin' AND f.status <> 'D'

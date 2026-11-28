@@ -279,11 +279,13 @@ Findings:
 | Deadlock between the two locks | A locks user then fundraiser, B the reverse | every code path locks **user first, then fundraiser**; `withTx` also retries on `40P01` / `40001` |
 | PayUNi sends notify and return, possibly twice, possibly out of order | credits added twice, or a payment lost after a failure report | the order row is locked; only the `UPDATE topup … SET status = 'S' WHERE status IN ('P','F')` that actually changes the row credits the balance (idempotent), and a failure never downgrades `S` |
 | Two admins press "grant semester credits" | double grant | `pg_advisory_xact_lock` + a 30-day check inside the transaction |
+| Grant runs while an account is being deleted | credits granted to a deleted account | the grant selects eligible users `FOR UPDATE`, so it waits for the deletion and re-checks `status = 'A'` on the committed row |
 | Two staff edit the same post | the later save silently overwrites | optimistic concurrency: `UPDATE post … WHERE last_modified_at = $seen`; 0 rows → HTTP 409, and the UI reloads |
 | Last staff admin removed or demoted, or two admins removing each other at once | fundraiser without a manager | staff changes lock the fundraiser row (`SELECT … FOR UPDATE`) first, then check "at least one admin remains" in the same transaction |
 | Account deleted or banned while a session is open | requests keep working until the session expires | no session cookie cache: every request re-reads the session row, which deletion and banning remove |
-| Account deleted while a PayUNi payment is in flight | money captured for an account nobody can use | the deletion and the callback both lock the user row first, then the order; deletion is refused while an order from the last hour is pending; a payment that still arrives for a deleted account is not credited and is flagged for refund |
-| Staff permission revoked while a change is queued behind the fundraiser lock | removed admin acts anyway | the acting user's role is re-checked after acquiring the lock |
+| Account deleted while a PayUNi payment is in flight | money captured for an account nobody can use | the deletion and the callback both lock the user row first, then the order; deletion is refused while an order from the last hour is pending or failed (a failed order can still be retried and paid); a payment that still arrives for a deleted account is not credited and is flagged for refund, while replays of an already credited order stay successful |
+| Staff permission revoked while a change is queued behind the fundraiser lock | removed admin acts anyway | every staff write (staff changes, fundraiser edits, posts) takes the fundraiser lock first and checks the actor's role under it |
+| Two admins of one fundraiser delete their accounts at once | both see the other as the remaining admin | deletion locks the user row, then every fundraiser the user staffs, before the "another active admin exists" check |
 
 `npm run race` exercises the first three rows. Two users each send 30 donations at once with balances that
 cover 20. The result was exactly 40 successes and 20 rejections, both balances at 0, and `amount_raised` up by

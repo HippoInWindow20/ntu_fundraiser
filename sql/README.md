@@ -44,7 +44,7 @@ avatar are cleared. It also deletes the sessions and credentials. The donations,
 stay, attributed to the anonymised row. `student_id` is kept because the row still accounts for
 university-funded credits, but no query that shows other users returns it for a deleted account.
 Deletion is refused while the user is the only active admin of a fundraiser, or has a PayUNi order
-started within the last hour. Older pending orders are marked failed. A payment that still
+started within the last hour that is still pending or failed (a failed order can be retried). Older pending orders are marked failed. A payment that still
 arrives for a deleted account is never credited: it leaves an `S` transaction_event on an `F` topup,
 which marks it for a manual refund.
 

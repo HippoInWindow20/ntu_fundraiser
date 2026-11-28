@@ -75,8 +75,8 @@ async function handleCallback(c: Context<AppEnv>, eventType: "notify" | "return"
     const owner = await db.query<{ user_id: number }>("SELECT user_id FROM topup WHERE order_id = $1 AND type = 'P'", [orderId]);
     if (!owner.rows[0]) return fail(400, "unknown order");
     const { rows: users } = await db.query<{ status: string }>("SELECT status FROM users WHERE id = $1 FOR UPDATE", [owner.rows[0].user_id]);
-    const { rows } = await db.query<{ amount: number; user_id: number }>(
-      "SELECT amount, user_id FROM topup WHERE order_id = $1 FOR UPDATE",
+    const { rows } = await db.query<{ amount: number; user_id: number; status: "P" | "S" | "F" }>(
+      "SELECT amount, user_id, status FROM topup WHERE order_id = $1 FOR UPDATE",
       [orderId],
     );
     const order = rows[0]!;
@@ -85,6 +85,8 @@ async function handleCallback(c: Context<AppEnv>, eventType: "notify" | "return"
        VALUES ($1, $2, $3, $4, $5)`,
       [orderId, eventType, (info.TradeNo ?? "").slice(0, 25), amount, ok ? "S" : "F"],
     );
+    // Already credited: a replayed callback stays a no-op success, whatever happened since.
+    if (order.status === "S") return { orderId, status: "S" };
     if (ok && users[0]?.status !== "A") {
       // Paid after the account was deleted (its order had expired): crediting a deleted account
       // would swallow the money. Keep the order failed; the 'S' transaction_event above alongside

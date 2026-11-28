@@ -165,3 +165,20 @@ check("paid-after-failed order is S and stays S", statusOf(lateOrder.orderId) ==
   await db2.end();
   check("payment after deletion is not credited", rows[0].status === "F" && rows[0].account_balance === 0 && rows[0].paid_events === 1, JSON.stringify(rows[0]));
 }
+
+// 10. A credited order whose callback is replayed after the account was deleted stays a success.
+{
+  const db3 = new pg.Client({ connectionString: DATABASE_URL });
+  await db3.connect();
+  const u = await createTestUser(db3, "PayUNi 重送");
+  cookie = u.cookie;
+  const order = (await (await call("POST", "/wallet/topups", { amount: 120 })).json()) as { orderId: number };
+  const paid = paymentResult(`NTUFUN${order.orderId}`, 120, "1");
+  await callback("notify", paid);
+  await db3.query("UPDATE topup SET created_at = now() - interval '2 hours' WHERE order_id = $1", [order.orderId]);
+  check("deletion allowed after a completed payment", (await call("DELETE", "/me")).ok);
+  const replay = await callback("return", paid);
+  const { rows } = await db3.query("SELECT status FROM topup WHERE order_id = $1", [order.orderId]);
+  await db3.end();
+  check("replay after deletion stays S", rows[0].status === "S" && (replay.headers.get("location") ?? "").includes("result=S"), `${rows[0].status} ${replay.headers.get("location")}`);
+}

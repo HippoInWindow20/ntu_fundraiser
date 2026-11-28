@@ -209,9 +209,10 @@ export const fundraisers = new Hono<AppEnv>()
     zValidator("json", fundraiserBody.partial().extend({ status: z.enum(["A", "C"]).optional() })),
     async (c) => {
       const id = idParam(c);
-      await requireStaff(c, id, "admin");
       const body = c.req.valid("json");
       await withTx(c, async (db) => {
+        await lockFundraiser(db, id);
+        await requireStaff(c, id, "admin"); // under the lock: a concurrent removal is seen first
         const { rowCount } = await db.query(
           `UPDATE fundraiser SET
              title = COALESCE($2, title),
@@ -378,7 +379,7 @@ export const fundraisers = new Hono<AppEnv>()
  * Staff changes lock the fundraiser row first, so two concurrent changes (e.g. two admins
  * removing each other) are serialized and the "at least one admin" check sees the other's result.
  */
-async function lockFundraiser(db: Client, fundraiserId: number) {
+export async function lockFundraiser(db: Client, fundraiserId: number) {
   const { rows } = await db.query("SELECT 1 FROM fundraiser WHERE fundraiser_id = $1 FOR UPDATE", [fundraiserId]);
   if (!rows.length) fail(404, "找不到募資活動");
 }

@@ -139,7 +139,11 @@ async function sendMail(env: Env, to: string, subject: string, text: string, url
       html: `<p>${text}</p><p><a href="${url}">${url}</a></p>`,
     }),
   });
-  if (!res.ok) console.error("email failed", res.status, await res.text());
+  if (!res.ok) {
+    const detail = await res.text();
+    console.error("email failed", res.status, detail);
+    throw new APIError("BAD_GATEWAY", { message: "寄送 Email 失敗，請稍後再試" });
+  }
 }
 
 /**

@@ -3,7 +3,8 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../types";
 import { fail, idParam, requireStaff, requireUser, requireVisibleFundraiser, staffRole } from "../util";
-import { requireSupporterOrStaff } from "./fundraisers";
+import { lockFundraiser, requireSupporterOrStaff } from "./fundraisers";
+import { withTx } from "../db";
 
 const postBody = z.object({ title: z.string().trim().min(1).max(100), content: z.string().trim().min(1).max(1000) });
 const commentBody = z.object({
@@ -54,14 +55,17 @@ export const fundraiserPosts = new Hono<AppEnv>()
   })
   .post("/:id/posts", zValidator("json", postBody), async (c) => {
     const id = idParam(c);
-    const user = await requireStaff(c, id);
     const { title, content } = c.req.valid("json");
-    const db = await c.var.db();
-    const { rows } = await db.query(
-      "INSERT INTO post (fundraiser_id, creator_id, title, content) VALUES ($1, $2, $3, $4) RETURNING post_id",
-      [id, user.id, title, content],
-    );
-    return c.json({ postId: rows[0].post_id }, 201);
+    const postId = await withTx(c, async (db) => {
+      await lockFundraiser(db, id);
+      const user = await requireStaff(c, id); // under the lock, like staff changes
+      const { rows } = await db.query<{ post_id: number }>(
+        "INSERT INTO post (fundraiser_id, creator_id, title, content) VALUES ($1, $2, $3, $4) RETURNING post_id",
+        [id, user.id, title, content],
+      );
+      return rows[0]!.post_id;
+    });
+    return c.json({ postId }, 201);
   })
   .get("/:id/comments", async (c) => {
     const id = idParam(c);
@@ -99,23 +103,29 @@ export const posts = new Hono<AppEnv>()
   // Optimistic concurrency: the client sends the last_modified_at it loaded; a stale edit gets 409.
   .patch("/posts/:id", zValidator("json", postBody.extend({ lastModifiedAt: z.string() })), async (c) => {
     const id = idParam(c);
-    const db = await c.var.db();
-    await requireStaff(c, await fundraiserOfPost(c, id));
     const { title, content, lastModifiedAt } = c.req.valid("json");
-    const { rows } = await db.query(
+    const rows = await withTx(c, async (db) => {
+      const fundraiserId = await fundraiserOfPost(c, id);
+      await lockFundraiser(db, fundraiserId);
+      await requireStaff(c, fundraiserId);
+      return (await db.query(
       `UPDATE post SET title = $2, content = $3, last_modified_at = now()
        WHERE post_id = $1 AND status = 'A' AND date_trunc('milliseconds', last_modified_at) = date_trunc('milliseconds', $4::timestamptz)
        RETURNING last_modified_at`,
-      [id, title, content, lastModifiedAt],
-    );
+        [id, title, content, lastModifiedAt],
+      )).rows;
+    });
     if (!rows[0]) return fail(409, "貼文已被其他人修改，請重新載入後再編輯");
     return c.json({ lastModifiedAt: rows[0].last_modified_at });
   })
   .delete("/posts/:id", async (c) => {
     const id = idParam(c);
-    const db = await c.var.db();
-    await requireStaff(c, await fundraiserOfPost(c, id));
-    await db.query("UPDATE post SET status = 'D', last_modified_at = now() WHERE post_id = $1", [id]);
+    await withTx(c, async (db) => {
+      const fundraiserId = await fundraiserOfPost(c, id);
+      await lockFundraiser(db, fundraiserId);
+      await requireStaff(c, fundraiserId);
+      await db.query("UPDATE post SET status = 'D', last_modified_at = now() WHERE post_id = $1", [id]);
+    });
     return c.json({ ok: true });
   })
   .post("/posts/:id/comments", zValidator("json", commentBody), async (c) => {

@@ -110,10 +110,16 @@ export const admin = new Hono<AppEnv>()
           }
         }
         const { rowCount } = await db.query(
-          `WITH g AS (
-             INSERT INTO topup (user_id, amount, status, type)
-             SELECT id, $1, 'S', 'G' FROM users
+          // FOR UPDATE makes the grant wait for in-flight changes to those users (e.g. an account
+          // being deleted) and re-check the conditions against the committed row.
+          `WITH eligible AS (
+             SELECT id FROM users
              WHERE status = 'A' AND role = 'user' AND email_verified AND NOT banned
+             ORDER BY id
+             FOR UPDATE
+           ), g AS (
+             INSERT INTO topup (user_id, amount, status, type)
+             SELECT id, $1, 'S', 'G' FROM eligible
              RETURNING user_id
            )
            UPDATE users u SET account_balance = u.account_balance + $1 FROM g WHERE u.id = g.user_id`,
