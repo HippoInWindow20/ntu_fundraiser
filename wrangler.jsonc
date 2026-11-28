@@ -1,0 +1,32 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ntu-fundraiser",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "observability": { "enabled": true },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      // Replace with the id printed by `wrangler hyperdrive create` (see README).
+      "id": "00000000000000000000000000000000",
+      // Used by `wrangler dev` only: the docker Postgres from docker-compose.yml.
+      "localConnectionString": "postgres://ntufun:ntufun@127.0.0.1:54329/ntufun"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "EVENT_SINK", "class_name": "EventSink" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EventSink"] }],
+  "triggers": {
+    // Daily at 16:05 UTC (00:05 Asia/Taipei): Mongo rollup + close ended fundraisers.
+    "crons": ["5 16 * * *"]
+  },
+  "vars": {
+    "PAYUNI_API_URL": "https://sandbox-api.payuni.com.tw/api/upp"
+  }
+}

@@ -1,0 +1,8 @@
+# Copy to .dev.vars for `npm run dev`. In production set these with `wrangler secret put`.
+MONGODB_URI=mongodb://127.0.0.1:27017/ntufun
+BETTER_AUTH_SECRET=change-me-to-a-long-random-string
+BETTER_AUTH_URL=http://localhost:5173
+# PayUNi sandbox merchant credentials (HashKey: 32 chars, HashIV: 16 chars)
+PAYUNI_MER_ID=S01234567
+PAYUNI_HASH_KEY=12345678901234567890123456789012
+PAYUNI_HASH_IV=1234567890123456
