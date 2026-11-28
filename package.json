@@ -19,6 +19,7 @@
     "db:backup": "tsx scripts/backup.ts"
   },
   "dependencies": {
+    "@hono/zod-validator": "^0.9.1",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.108.4",
     "better-auth": "^1.7.28",

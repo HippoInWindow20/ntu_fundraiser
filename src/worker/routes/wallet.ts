@@ -1,0 +1,105 @@
+import { zValidator } from "@hono/zod-validator";
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+import { decryptInfo, encryptInfo, hashInfo, merTradeNo, orderIdFromMerTradeNo, safeEqual, type PayuniKeys } from "../../shared/payuni";
+import { withTx } from "../db";
+import type { AppEnv } from "../types";
+import { fail, requireUser } from "../util";
+
+const keys = (env: Env): PayuniKeys => ({ hashKey: env.PAYUNI_HASH_KEY, hashIV: env.PAYUNI_HASH_IV });
+
+export const wallet = new Hono<AppEnv>()
+  // Creates a pending top-up and returns the fields for an auto-submitted form to PayUNi's UPP page.
+  .post("/topups", zValidator("json", z.object({ amount: z.number().int().min(10).max(50_000) })), async (c) => {
+    const user = requireUser(c);
+    const { amount } = c.req.valid("json");
+    const db = await c.var.db();
+    const { rows } = await db.query<{ order_id: number }>(
+      "INSERT INTO topup (user_id, amount, status, type) VALUES ($1, $2, 'P', 'P') RETURNING order_id",
+      [user.id, amount],
+    );
+    const orderId = rows[0]!.order_id;
+    const origin = new URL(c.req.url).origin;
+    const encrypted = await encryptInfo(keys(c.env), {
+      MerID: c.env.PAYUNI_MER_ID,
+      MerTradeNo: merTradeNo(orderId),
+      TradeAmt: amount,
+      Timestamp: Math.floor(Date.now() / 1000),
+      ProdDesc: `NTU FUN 點數儲值 ${amount} 點`,
+      UsrMail: user.email,
+      ReturnURL: `${origin}/api/payuni/return`,
+      NotifyURL: `${origin}/api/payuni/notify`,
+    });
+    return c.json({
+      orderId,
+      action: c.env.PAYUNI_API_URL,
+      fields: {
+        MerID: c.env.PAYUNI_MER_ID,
+        Version: "1.0",
+        EncryptInfo: encrypted,
+        HashInfo: await hashInfo(keys(c.env), encrypted),
+      },
+    });
+  });
+
+type CallbackResult = { orderId: number; status: "P" | "S" | "F" };
+
+/**
+ * Shared by NotifyURL (server-to-server) and ReturnURL (browser redirect). Both may arrive,
+ * in any order and possibly repeated; each is recorded in transaction_event, and only the
+ * first one that flips the order from P to S credits the balance.
+ */
+async function handleCallback(c: Context<AppEnv>, eventType: "notify" | "return"): Promise<CallbackResult> {
+  const form = await c.req.parseBody();
+  const encrypted = String(form.EncryptInfo ?? "");
+  const hash = String(form.HashInfo ?? "");
+  if (!encrypted || !safeEqual(await hashInfo(keys(c.env), encrypted), hash)) fail(400, "HashInfo mismatch");
+
+  let info: Record<string, string>;
+  try {
+    info = await decryptInfo(keys(c.env), encrypted);
+  } catch {
+    return fail(400, "cannot decrypt EncryptInfo");
+  }
+  if (info.MerID && info.MerID !== c.env.PAYUNI_MER_ID) fail(400, "MerID mismatch");
+  const orderId = orderIdFromMerTradeNo(info.MerTradeNo ?? "") ?? fail(400, "unknown MerTradeNo");
+  const amount = Number(info.TradeAmt ?? 0);
+  // Status SUCCESS = the API call succeeded; TradeStatus 1 = paid, 0 = awaiting payment (e.g. ATM), others = failed/cancelled.
+  const tradeStatus = info.TradeStatus ?? (info.Status === "SUCCESS" ? "1" : "2");
+  const ok = info.Status === "SUCCESS" && tradeStatus === "1";
+
+  return withTx(c, async (db) => {
+    const { rows } = await db.query<{ amount: number; user_id: number }>(
+      "SELECT amount, user_id FROM topup WHERE order_id = $1 AND type = 'P' FOR UPDATE",
+      [orderId],
+    );
+    const order = rows[0] ?? fail(400, "unknown order");
+    await db.query(
+      `INSERT INTO transaction_event (order_id, event_type, payuni_trade_no, amount, status)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [orderId, eventType, (info.TradeNo ?? "").slice(0, 25), amount, ok ? "S" : "F"],
+    );
+    if (ok && amount === order.amount) {
+      const credited = await db.query("UPDATE topup SET status = 'S' WHERE order_id = $1 AND status = 'P' RETURNING order_id", [orderId]);
+      if (credited.rowCount) {
+        await db.query("UPDATE users SET account_balance = account_balance + $2 WHERE id = $1", [order.user_id, order.amount]);
+      }
+      return { orderId, status: "S" };
+    }
+    if (!ok && tradeStatus !== "0") {
+      await db.query("UPDATE topup SET status = 'F' WHERE order_id = $1 AND status = 'P'", [orderId]);
+      return { orderId, status: "F" };
+    }
+    return { orderId, status: "P" };
+  });
+}
+
+export const payuni = new Hono<AppEnv>()
+  .post("/notify", async (c) => {
+    await handleCallback(c, "notify");
+    return c.text("OK");
+  })
+  .post("/return", async (c) => {
+    const { orderId, status } = await handleCallback(c, "return");
+    return c.redirect(`/wallet?order=${orderId}&result=${status}`, 303);
+  });
