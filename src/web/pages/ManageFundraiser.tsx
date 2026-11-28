@@ -130,7 +130,9 @@ function PostManager({ fundraiserId }: { fundraiserId: number }) {
       // 409 = someone else edited the post since it was loaded (optimistic concurrency). Load the
       // latest version so the next save is based on it; the draft text stays in the editor.
       if (!(err instanceof ApiError && err.status === 409) || editing === "new" || !editing) return;
-      const latest = (await qc.fetchQuery({ queryKey, queryFn: () => api<Post[]>(`/fundraisers/${fundraiserId}/posts`) })).find(
+      const latest = (
+        await qc.fetchQuery({ queryKey, queryFn: () => api<Post[]>(`/fundraisers/${fundraiserId}/posts`), staleTime: 0 })
+      ).find(
         (p) => p.post_id === editing.post_id,
       );
       if (!latest) {

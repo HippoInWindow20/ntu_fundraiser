@@ -50,6 +50,12 @@ export const me = new Hono<AppEnv>()
   .delete("/", async (c) => {
     const user = requireUser(c);
     await withTx(c, async (db) => {
+      // The platform must keep an admin. The advisory lock serializes admins deleting themselves.
+      if (user.role === "admin") {
+        await db.query("SELECT pg_advisory_xact_lock(hashtext('platform_admins'))");
+        const { rows } = await db.query("SELECT 1 FROM users WHERE role = 'admin' AND status = 'A' AND id <> $1 LIMIT 1", [user.id]);
+        if (!rows.length) fail(409, "你是唯一的平台管理員，無法刪除帳號");
+      }
       // Same lock order as the PayUNi callback (user, then order), so a payment cannot slip in.
       await db.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [user.id]);
       // A recent order may still be paid, even after a failure report (the customer can retry on

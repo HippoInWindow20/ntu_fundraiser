@@ -132,6 +132,9 @@ export const fundraisers = new Hono<AppEnv>()
     const user = requireUser(c);
     const body = c.req.valid("json");
     const id = await withTx(c, async (db) => {
+      // The creator becomes the first admin, so they must still be active when this commits
+      // (account deletion holds this lock while it checks the user's fundraisers).
+      await lockActiveUser(db, user.id);
       const { rows } = await db.query<{ fundraiser_id: number }>(
         `INSERT INTO fundraiser (title, description, created_by, ends_at)
          VALUES ($1, $2, $3, $4) RETURNING fundraiser_id`,
@@ -240,14 +243,16 @@ export const fundraisers = new Hono<AppEnv>()
       const id = idParam(c);
       const { identifier, role } = c.req.valid("json");
       await withTx(c, async (db) => {
-        await lockFundraiser(db, id);
-        // Checked under the lock, so a concurrent removal of this admin is seen before acting.
-        await requireStaff(c, id, "admin");
+        // Lock the target user, then the fundraiser: the same order as account deletion, so the
+        // target cannot be deleted halfway through being added (and the two cannot deadlock).
         const { rows } = await db.query<{ id: number }>(
-          "SELECT id FROM users WHERE (lower(email) = lower($1) OR student_id = lower($1)) AND status = 'A'",
+          "SELECT id FROM users WHERE (lower(email) = lower($1) OR student_id = lower($1)) AND status = 'A' FOR UPDATE",
           [identifier],
         );
         const target = rows[0] ?? fail(404, "找不到此使用者（請輸入 Email 或學號）");
+        await lockFundraiser(db, id);
+        // Checked under the lock, so a concurrent removal of this admin is seen before acting.
+        await requireStaff(c, id, "admin");
         await db.query(
           `INSERT INTO fundraiser_staff (user_id, fundraiser_id, role) VALUES ($1, $2, $3)
            ON CONFLICT (user_id, fundraiser_id) DO UPDATE SET role = EXCLUDED.role`,
@@ -382,6 +387,11 @@ export const fundraisers = new Hono<AppEnv>()
 export async function lockFundraiser(db: Client, fundraiserId: number) {
   const { rows } = await db.query("SELECT 1 FROM fundraiser WHERE fundraiser_id = $1 FOR UPDATE", [fundraiserId]);
   if (!rows.length) fail(404, "找不到募資活動");
+}
+
+async function lockActiveUser(db: Client, userId: number) {
+  const { rows } = await db.query("SELECT 1 FROM users WHERE id = $1 AND status = 'A' FOR UPDATE", [userId]);
+  if (!rows.length) fail(403, "帳號已停用");
 }
 
 async function requireAnAdmin(db: Client, fundraiserId: number) {
