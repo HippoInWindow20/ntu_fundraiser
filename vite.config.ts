@@ -20,7 +20,7 @@ export default defineConfig({
     alias: { "@": path.resolve(import.meta.dirname, "src/web") },
   },
   environments: {
-    // The Worker environment (named after wrangler.jsonc "name").
+    // The Worker environment (named after wrangler.toml "name").
     ntu_fundraiser: {
       optimizeDeps: { rolldownOptions: { plugins: [punycode] } },
     },

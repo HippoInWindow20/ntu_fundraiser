@@ -99,7 +99,7 @@ npm run dev                           # http://localhost:5173
    ```bash
    npx wrangler hyperdrive create ntufun-db --connection-string="$NEON_DIRECT_URL"
    ```
-   把輸出的 id 填入 `wrangler.jsonc` 的 `hyperdrive[0].id`。
+   把輸出的 id 填入 `wrangler.toml` 的 `[[hyperdrive]]` 區塊 `id`。
 4. **Secrets**：
    ```bash
    npx wrangler secret put MONGODB_URI          # Atlas 連線字串（含資料庫名稱 /ntufun）
@@ -110,9 +110,9 @@ npm run dev                           # http://localhost:5173
    npx wrangler secret put PAYUNI_HASH_IV
    npx wrangler secret put RESEND_API_KEY       # 選用：用 Resend 寄送設定密碼信；未設定時連結只會寫在 Worker log
    ```
-   使用 Resend 時，可以在 `wrangler.jsonc` 的 `vars` 加上 `MAIL_FROM`（例如 `"NTU FUN <noreply@你的網域>"`，網域需先在 Resend 驗證）。
+   使用 Resend 時，可以在 `wrangler.toml` 的 `[vars]` 加上 `MAIL_FROM`（例如 `"NTU FUN <noreply@你的網域>"`，網域需先在 Resend 驗證）。
 5. **部署**：`npm run build && npx wrangler deploy`
-6. **PAYUNi 沙盒**：NotifyURL／ReturnURL 由系統依部署網址自動帶入（`/api/payuni/notify`、`/api/payuni/return`），在沙盒後台確認商店代號與金鑰一致即可測試信用卡儲值。正式環境請把 `wrangler.jsonc` 的 `PAYUNI_API_URL` 改為 `https://api.payuni.com.tw/api/upp`。
+6. **PAYUNi 沙盒**：NotifyURL／ReturnURL 由系統依部署網址自動帶入（`/api/payuni/notify`、`/api/payuni/return`），在沙盒後台確認商店代號與金鑰一致即可測試信用卡儲值。正式環境請把 `wrangler.toml` 的 `PAYUNI_API_URL` 改為 `https://api.payuni.com.tw/api/upp`。
 
 ### 免費方案注意事項
 
