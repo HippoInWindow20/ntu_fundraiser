@@ -18,6 +18,10 @@ id = "00000000000000000000000000000000"
 # Used by `wrangler dev` only: the docker Postgres from docker-compose.yml.
 localConnectionString = "postgres://ntufun:ntufun@127.0.0.1:54329/ntufun"
 
+[[previews.hyperdrive]]
+binding = "HYPERDRIVE"
+id = "<REPLACE_ME>"
+
 [[durable_objects.bindings]]
 name = "EVENT_SINK"
 class_name = "EventSink"
@@ -32,3 +36,6 @@ crons = ["5 16 * * *"]
 
 [vars]
 PAYUNI_API_URL = "https://sandbox-api.payuni.com.tw/api/upp"
+
+[previews.vars]
+PAYUNI_API_URL = "<REPLACE_ME>"
