@@ -14,7 +14,7 @@ enabled = true
 [[hyperdrive]]
 binding = "HYPERDRIVE"
 # Replace with the id printed by `wrangler hyperdrive create` (see README).
-id = "00000000000000000000000000000000"
+id = "f20d900899c14e25b4b15aab643edd89"
 # Used by `wrangler dev` only: the docker Postgres from docker-compose.yml.
 localConnectionString = "postgres://ntufun:ntufun@127.0.0.1:54329/ntufun"
 
