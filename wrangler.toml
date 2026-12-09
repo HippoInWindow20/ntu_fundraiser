@@ -20,7 +20,7 @@ localConnectionString = "postgres://ntufun:ntufun@127.0.0.1:54329/ntufun"
 
 [[previews.hyperdrive]]
 binding = "HYPERDRIVE"
-id = "<REPLACE_ME>"
+id = "f20d900899c14e25b4b15aab643edd89"
 
 [[durable_objects.bindings]]
 name = "EVENT_SINK"
