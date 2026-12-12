@@ -467,12 +467,289 @@
 
     \subsection{Database queries}
     \label{sec:queries}
-    \begin{itemize}
-        \item 10 features
-        \item at least 5 of them used for analysis
-        \item at least 1 of them involving nosql
-        \item include the conceptual SQL statements
-    \end{itemize}
+
+    This section lists ten features of the system and the statements behind them.
+    Q1--Q4 are operations performed by users and administrators,
+    and Q5--Q10 are analyses for the platform operator,
+    shown on the admin dashboard.
+    Q9 combines MongoDB and PostgreSQL, and Q10 uses MongoDB only.
+    The statements are slightly simplified:
+    \code{\$1}, \code{\$2}, \ldots\ are parameters supplied by the server,
+    and checks done in the application (e.g.\ input validation) are omitted.
+
+    \subsubsection*{Q1. Donate to a fundraiser}
+
+    A donation moves credits from the donor to the fundraiser in one transaction,
+    and marks the milestones that the new total reaches.
+    The locks are explained in Section~\ref{sec:transactions}.
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        BEGIN;
+        SELECT account_balance FROM users
+        WHERE id = $user AND status = 'A' FOR UPDATE;
+        SELECT fundraiser_id FROM fundraiser
+        WHERE fundraiser_id = $f AND status = 'A' AND ends_at > now() FOR UPDATE;
+        -- the application checks account_balance >= $amt, otherwise ROLLBACK
+        UPDATE users SET account_balance = account_balance - $amt WHERE id = $user;
+        INSERT INTO donation (user_id, fundraiser_id, amount, status)
+        VALUES ($user, $f, $amt, 'S');
+        UPDATE fundraiser SET amount_raised = amount_raised + $amt
+        WHERE fundraiser_id = $f RETURNING amount_raised;
+        UPDATE milestone SET status = 'R'
+        WHERE fundraiser_id = $f AND status = 'F' AND goal_amt <= $new_total
+        RETURNING name;
+        COMMIT;
+    \end{lstlisting}
+
+    \subsubsection*{Q2. Browse and search fundraisers}
+
+    The home page lists open fundraisers, optionally filtered by a keyword and sorted by popularity
+    (Section~\ref{sec:optimization}).
+    The cover image and the next unreached milestone are fetched with scalar subqueries,
+    and \code{COUNT(*) OVER ()} returns the total number of matches for pagination in the same query.
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        SELECT f.fundraiser_id, f.title, f.created_by, f.ends_at, f.amount_raised,
+               (SELECT url FROM fundraiser_image i
+                WHERE i.fundraiser_id = f.fundraiser_id
+                ORDER BY seq_no LIMIT 1) AS cover_url,
+               (SELECT MIN(goal_amt) FROM milestone m
+                WHERE m.fundraiser_id = f.fundraiser_id AND m.status = 'F') AS next_goal,
+               COUNT(*) OVER () AS total
+        FROM fundraiser f
+        LEFT JOIN (SELECT fundraiser_id, COUNT(*) AS recent_donations
+                   FROM donation
+                   WHERE status = 'S' AND created_at > now() - interval '30 days'
+                   GROUP BY fundraiser_id) r
+               ON r.fundraiser_id = f.fundraiser_id
+        WHERE f.status = 'A' AND f.ends_at > now()
+          AND (f.title ILIKE '%' || $q || '%' OR f.created_by ILIKE '%' || $q || '%')
+        ORDER BY COALESCE(r.recent_donations, 0) DESC, f.fundraiser_id DESC
+        LIMIT 12 OFFSET $offset;
+    \end{lstlisting}
+
+    Every search is also recorded as a document in MongoDB, which Q10 analyzes.
+
+    \subsubsection*{Q3. Confirm a credit purchase}
+
+    When a user buys credits, a pending \code{TOPUP} is created and the user pays on PayUNi.
+    PayUNi then calls the server back (a server-side \emph{notify}, and usually a browser \emph{return}),
+    possibly more than once and in any order.
+    Each callback is handled in one transaction:
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        BEGIN;
+        SELECT status FROM users WHERE id = $user FOR UPDATE;
+        SELECT amount, user_id, status FROM topup WHERE order_id = $o FOR UPDATE;
+        INSERT INTO transaction_event (order_id, event_type, payuni_trade_no, amount, status)
+        VALUES ($o, 'notify', $trade_no, $amt, 'S');
+        -- if the payment succeeded: only the transition into 'S' credits the user
+        UPDATE topup SET status = 'S'
+        WHERE order_id = $o AND status IN ('P', 'F') RETURNING order_id;
+        UPDATE users SET account_balance = account_balance + $amt
+        WHERE id = $user;                       -- only if a row was returned above
+        COMMIT;
+    \end{lstlisting}
+
+    \subsubsection*{Q4. Grant semester credits}
+
+    At the start of each semester, an administrator grants every active student 1,000 credits.
+    A single statement inserts one \code{TOPUP} per student and adds the credits to their balances,
+    using a data-modifying common table expression:
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        BEGIN;
+        SELECT pg_advisory_xact_lock(hashtext('semester_grant'));
+        SELECT max(created_at) FROM topup WHERE type = 'G';  -- refuse within 30 days
+        WITH eligible AS (
+            SELECT id FROM users
+            WHERE status = 'A' AND role = 'user' AND email_verified AND NOT banned
+            FOR UPDATE
+        ), g AS (
+            INSERT INTO topup (user_id, amount, status, type)
+            SELECT id, $amt, 'S', 'G' FROM eligible
+            RETURNING user_id
+        )
+        UPDATE users u SET account_balance = u.account_balance + $amt
+        FROM g WHERE u.id = g.user_id;
+        COMMIT;
+    \end{lstlisting}
+
+    \subsubsection*{Q5. Analysis: top fundraisers in a period}
+
+    Fundraisers ranked by the credits they received in a chosen period,
+    with each one's share of the total, using the window functions \code{RANK()} and \code{SUM() OVER ()}:
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        WITH w AS (
+            SELECT fundraiser_id, SUM(amount) AS amount,
+                   COUNT(DISTINCT user_id) AS donors, COUNT(*) AS donations
+            FROM donation
+            WHERE status = 'S' AND created_at >= $from AND created_at < $to
+            GROUP BY fundraiser_id
+        )
+        SELECT RANK() OVER (ORDER BY w.amount DESC) AS rank,
+               f.fundraiser_id, f.title, w.amount, w.donors, w.donations,
+               ROUND(100.0 * w.amount / SUM(w.amount) OVER (), 2) AS share_pct
+        FROM w JOIN fundraiser f USING (fundraiser_id)
+        ORDER BY rank LIMIT 20;
+    \end{lstlisting}
+
+    \subsubsection*{Q6. Analysis: credit utilization by cohort}
+
+    How much of the granted and purchased credits each entry-year cohort actually spends.
+    The cohort is derived from the student ID (\code{b13705017} entered in 113):
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        WITH u AS (
+            SELECT id, '1' || substring(student_id FROM 2 FOR 2) AS cohort,
+                   account_balance
+            FROM users WHERE status = 'A' AND role = 'user'
+        ),
+        t AS (
+            SELECT user_id,
+                   SUM(amount) FILTER (WHERE type = 'G') AS granted,
+                   SUM(amount) FILTER (WHERE type = 'P') AS purchased
+            FROM topup WHERE status = 'S' GROUP BY user_id
+        ),
+        d AS (
+            SELECT user_id, SUM(amount) AS donated
+            FROM donation WHERE status = 'S' GROUP BY user_id
+        )
+        SELECT u.cohort, COUNT(*) AS students, COUNT(d.user_id) AS donors,
+               SUM(t.granted) AS granted, SUM(t.purchased) AS purchased,
+               SUM(d.donated) AS donated, SUM(u.account_balance) AS unspent,
+               ROUND(100.0 * SUM(d.donated)
+                     / NULLIF(SUM(t.granted) + SUM(t.purchased), 0), 1) AS utilization_pct
+        FROM u LEFT JOIN t ON t.user_id = u.id
+               LEFT JOIN d ON d.user_id = u.id
+        GROUP BY u.cohort ORDER BY u.cohort;
+    \end{lstlisting}
+
+    \subsubsection*{Q7. Analysis: tier reach}
+
+    For the 10 fundraisers that raised the most,
+    how many supporters reached each support tier.
+    Donations are summed per fundraiser and supporter,
+    and each total is matched to the highest tier whose threshold it meets:
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        WITH target AS (
+            SELECT fundraiser_id FROM fundraiser
+            WHERE status <> 'D' ORDER BY amount_raised DESC LIMIT 10
+        ),
+        totals AS (
+            SELECT d.fundraiser_id, d.user_id, SUM(d.amount) AS total
+            FROM donation d JOIN target USING (fundraiser_id)
+            WHERE d.status = 'S'
+            GROUP BY d.fundraiser_id, d.user_id
+        ),
+        reached AS (
+            SELECT t.fundraiser_id, t.user_id,
+                   (SELECT seq_no FROM tier
+                    WHERE tier.fundraiser_id = t.fundraiser_id
+                      AND tier.min_amount <= t.total
+                    ORDER BY min_amount DESC LIMIT 1) AS tier_seq
+            FROM totals t
+        )
+        SELECT f.title, ti.name AS tier_name, ti.min_amount,
+               COUNT(r.user_id) AS supporters
+        FROM tier ti
+        JOIN target USING (fundraiser_id)
+        JOIN fundraiser f USING (fundraiser_id)
+        LEFT JOIN reached r
+               ON r.fundraiser_id = ti.fundraiser_id AND r.tier_seq = ti.seq_no
+        GROUP BY f.fundraiser_id, f.title, ti.seq_no, ti.name, ti.min_amount
+        ORDER BY f.amount_raised DESC, ti.seq_no;
+    \end{lstlisting}
+
+    \subsubsection*{Q8. Analysis: report hotspots}
+
+    A priority list for moderation:
+    fundraisers with pending reports,
+    ranked by the number of pending reports and by how much money they still collected in the last 7 days,
+    since a problematic fundraiser that is still receiving money should be handled first.
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        SELECT f.fundraiser_id, f.title, f.status, f.amount_raised,
+               COUNT(*) FILTER (WHERE r.status = 'A') AS pending_reports,
+               COUNT(*) AS total_reports,
+               MIN(r.submitted_at) FILTER (WHERE r.status = 'A') AS oldest_pending,
+               (SELECT COALESCE(SUM(d.amount), 0) FROM donation d
+                WHERE d.fundraiser_id = f.fundraiser_id AND d.status = 'S'
+                  AND d.created_at > now() - interval '7 days') AS raised_7d
+        FROM report r JOIN fundraiser f USING (fundraiser_id)
+        GROUP BY f.fundraiser_id
+        HAVING COUNT(*) FILTER (WHERE r.status = 'A') > 0
+        ORDER BY pending_reports DESC, raised_7d DESC
+        LIMIT 30;
+    \end{lstlisting}
+
+    \subsubsection*{Q9. Analysis: view-to-donation funnel (MongoDB and PostgreSQL)}
+
+    How many of the people who view a fundraiser end up donating.
+    Page views are stored in MongoDB, so the most viewed fundraisers are first aggregated there:
+
+    \begin{lstlisting}[autogobble, breaklines=true]
+        db.view_events.aggregate([
+          { $match: { ts: { $gte: since } } },
+          { $group: { _id: "$fundraiser_id", views: { $sum: 1 },
+                      sessions: { $addToSet: "$session_id" },
+                      from_search: { $sum: { $cond: [{ $eq: ["$src", "search"] }, 1, 0] } } } },
+          { $project: { _id: 0, fundraiser_id: "$_id", views: 1, from_search: 1,
+                        unique_viewers: { $size: "$sessions" } } },
+          { $sort: { views: -1 } },
+          { $limit: 30 }
+        ])
+    \end{lstlisting}
+
+    The server then counts the donors of the same fundraisers in the same period in PostgreSQL,
+    and the conversion rate is the number of donors divided by the number of unique viewers:
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        SELECT f.fundraiser_id, f.title,
+               COUNT(DISTINCT d.user_id) AS donors, COALESCE(SUM(d.amount), 0) AS amount
+        FROM fundraiser f
+        LEFT JOIN donation d
+               ON d.fundraiser_id = f.fundraiser_id AND d.status = 'S'
+              AND d.created_at > now() - make_interval(days => $days)
+        WHERE f.fundraiser_id = ANY($ids)
+        GROUP BY f.fundraiser_id, f.title;
+    \end{lstlisting}
+
+    \subsubsection*{Q10. Analysis: popular searches and searches with no results (MongoDB)}
+
+    The most frequent search keywords,
+    how often each one found nothing,
+    and how often a search led to opening one of the results.
+    Keywords that are searched often but find nothing show what students are looking for
+    that the platform does not offer yet.
+    The click-throughs are counted with a \code{\$lookup} into \code{view\_events},
+    where a view that came from a search stores the search keyword:
+
+    \begin{lstlisting}[autogobble, breaklines=true]
+        db.search_events.aggregate([
+          { $match: { ts: { $gte: since }, q: { $ne: "" } } },
+          { $group: { _id: { $toLower: "$q" }, searches: { $sum: 1 },
+                      zero_results: { $sum: { $cond: [{ $eq: ["$result_count", 0] }, 1, 0] } },
+                      avg_results: { $avg: "$result_count" } } },
+          { $lookup: {
+              from: "view_events", let: { q: "$_id" },
+              pipeline: [
+                { $match: { ts: { $gte: since }, src: "search" } },
+                { $match: { $expr: { $eq: [{ $toLower: "$q" }, "$$q"] } } },
+                { $count: "n" } ],
+              as: "clicks" } },
+          { $project: { _id: 0, q: "$_id", searches: 1, zero_results: 1,
+                        avg_results: { $round: ["$avg_results", 1] },
+                        clicks: { $ifNull: [{ $first: "$clicks.n" }, 0] } } },
+          { $sort: { searches: -1 } },
+          { $limit: 30 }
+        ])
+    \end{lstlisting}
+
+    Besides these, the dashboard also shows the donation time series and the supporter loyalty analysis,
+    which are discussed in Section~\ref{sec:optimization}.
 
     \subsection{Query optimization: donation analytics}
     \label{sec:optimization}
@@ -770,6 +1047,151 @@
     \end{table}
 
     \subsection{Transaction management and concurrency control}
+    \label{sec:transactions}
+
+    Credits are money to our users:
+    a balance must never become negative,
+    and every credit must be accounted for exactly once,
+    in \code{account\_balance}, \code{amount\_raised} and the \code{DONATION} and \code{TOPUP} rows.
+    Every write that touches more than one row therefore runs in a single transaction,
+    through a helper that issues \code{BEGIN}, runs the statements, and \code{COMMIT}s,
+    or \code{ROLLBACK}s if any of them fails, so a request never leaves a partial change behind.
+    Transactions run at PostgreSQL's default isolation level, \textsc{read committed},
+    and the cases where concurrent transactions could interfere are handled explicitly with the techniques below.
+
+    \subsubsection{Pessimistic locking: donations}
+
+    Consider two donations by the same user that arrive at the same time,
+    e.g.\ from a double click or two browser tabs.
+    If both read the balance before either writes it,
+    both see enough credits, and the balance ends up negative.
+    Similarly, many users donating to the same fundraiser at once could each read the old
+    \code{amount\_raised} and overwrite each other's update (a lost update),
+    or mark the same milestone as reached twice.
+
+    The donation transaction (Q1 in Section~\ref{sec:queries}) prevents both
+    by locking the rows it depends on with \code{SELECT ... FOR UPDATE} before reading them:
+    first the donor's \code{USERS} row, then the \code{FUNDRAISER} row.
+    A second transaction that wants the same row waits until the first one commits,
+    and then reads the committed value,
+    so the second of two concurrent donations sees the reduced balance and is refused if it is no longer enough.
+    The balance and the total are updated with relative updates
+    (\code{amount\_raised = amount\_raised + \$amt}) under the lock,
+    and the milestone update only matches milestones that are still unreached (\code{status = 'F'}),
+    so each milestone is reached exactly once.
+
+    Locking two rows creates the risk of a deadlock:
+    if one transaction locked a user and then a fundraiser
+    while another locked the same fundraiser and then the same user, each would wait for the other forever.
+    We avoid this by always acquiring locks in the same order, user before fundraiser,
+    in every code path that locks both,
+    including account deletion, staff changes and the creation of fundraisers.
+    As a safety net, the transaction helper retries a transaction up to three times
+    if PostgreSQL aborts it with a deadlock (\code{40P01}) or serialization failure (\code{40001}).
+
+    We tested this with a script (\code{npm run race})
+    in which two users each send 30 donations of 50 credits to the same fundraiser at the same time,
+    with balances of 1,000 credits that only cover 20 donations each.
+    The result was exactly 40 successful and 20 refused donations,
+    both balances ended at 0,
+    and \code{amount\_raised} increased by exactly $40 \times 50 = 2{,}000$ credits.
+
+    \subsubsection{Idempotent updates: payment callbacks}
+
+    PayUNi reports the result of a payment through two callbacks, \emph{notify} and \emph{return},
+    which may arrive at the same time, more than once, or out of order
+    (e.g.\ a failure followed by a successful retry).
+    A naive handler would credit the user once per callback.
+    The callback transaction (Q3) locks the user and then the order row,
+    so callbacks for the same order are processed one at a time,
+    and every callback is recorded in \code{TRANSACTION\_EVENT}.
+    The credits are added only if the statement
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        UPDATE topup SET status = 'S'
+        WHERE order_id = $o AND status IN ('P', 'F') RETURNING order_id;
+    \end{lstlisting}
+    actually changes the row, i.e.\ only on the transition into \code{S}.
+    Repeated callbacks find the order already paid and change nothing,
+    and a failure report never changes a paid order back to failed.
+    This makes the handler idempotent:
+    processing the same callback any number of times has the same effect as processing it once.
+    A simulator (\code{npm run payuni:sim}) verifies this,
+    including replayed callbacks and callbacks with a tampered signature.
+
+    \subsubsection{Advisory locks: semester grants}
+
+    The semester grant (Q4) inserts a \code{TOPUP} for every student,
+    so there is no single row to lock that would stop two administrators from granting at the same time.
+    Instead, the transaction first takes a PostgreSQL advisory lock,
+    a lock on an application-defined key (\code{hashtext('semester\_grant')})
+    that is released automatically at commit.
+    A second grant waits for the first to commit,
+    then sees its \code{TOPUP} rows and refuses to grant again within 30 days.
+    The eligible users are also selected \code{FOR UPDATE},
+    so a grant waits for an account that is being deleted at the same moment,
+    and re-checks its status after the deletion commits.
+
+    \subsubsection{Optimistic concurrency: editing posts}
+
+    Locks only last as long as a transaction,
+    but a staff member may spend minutes editing a post in the browser.
+    If two staff members edit the same post, the later save would silently overwrite the earlier one.
+    Since conflicts are rare, we use optimistic concurrency control instead of locking:
+    the editor remembers the \code{last\_modified\_at} of the version it loaded,
+    and the update only applies if the post has not changed since:
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        UPDATE post SET title = $2, content = $3, last_modified_at = now()
+        WHERE post_id = $1 AND status = 'A' AND last_modified_at = $seen
+        RETURNING last_modified_at;
+    \end{lstlisting}
+
+    If no row is updated, the server answers with a conflict (HTTP 409),
+    and the editor loads the latest version while keeping the user's draft,
+    so overwriting the other change can only be a conscious second save.
+    Resolving reports works the same way:
+    \code{UPDATE report SET status = 'R' WHERE report\_id = \$1 AND status = 'A'}
+    succeeds for only one of two administrators handling the same report,
+    so a stale ``remove'' cannot take down a fundraiser that another administrator has already cleared.
+
+    \subsubsection{Other cases}
+
+    Table~\ref{tab:concurrency} summarizes other situations we identified,
+    and how each one is handled.
+
+    \begin{table}[htbp]
+        \centering
+        \begin{tblr}{width=\linewidth, colspec={X[l]X[l]}, rows={m}, row{1}={font=\bfseries}}
+            \hline[1pt]
+            Situation & Handling\\
+            \hline[.5pt]
+            The last administrator of a fundraiser is removed, or two administrators remove each other at once
+            & Staff changes lock the fundraiser row first,
+              then check that at least one administrator remains, in the same transaction.\\
+            \hline[.5pt, dotted]
+            A staff member's permission is revoked while their change is waiting for the lock
+            & Every staff write locks the fundraiser first, and checks the user's role under the lock.\\
+            \hline[.5pt, dotted]
+            An account is deleted while a payment for it is in progress
+            & Deletion and the payment callback both lock the user row first;
+              deletion is refused while an order from the last hour is pending or failed,
+              and a payment that still arrives for a deleted account is flagged for a refund instead of credited.\\
+            \hline[.5pt, dotted]
+            Two administrators of one fundraiser delete their accounts at once
+            & Deletion locks the user, then every fundraiser the user manages,
+              before checking that another active administrator exists.\\
+            \hline[.5pt, dotted]
+            The last platform administrators delete their accounts
+            & An advisory lock serializes administrator deletion, and the last one is refused.\\
+            \hline[.5pt, dotted]
+            An administrator action and its audit log entry
+            & The \texttt{admin\_log} row is written in the same transaction as the change,
+              so either both are saved or neither is.\\
+            \hline[1pt]
+        \end{tblr}
+        \caption{Other concurrency situations and how they are handled.}
+        \label{tab:concurrency}
+    \end{table}
 
 
 
