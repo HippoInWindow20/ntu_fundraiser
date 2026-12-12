@@ -42,15 +42,10 @@ export const register = new Hono<AppEnv>().post("/", zValidator("json", body), a
     // Through the internal adapter, so databaseHooks.user.create (student ID / email checks) runs;
     // better-auth has no public sign-up endpoint without a password.
     const { internalAdapter } = await auth.$context;
-    await internalAdapter.createUser({
-      email,
-      emailVerified: false,
-      name: b.displayName,
-      studentId: b.studentId,
-      fname: b.fname,
-      lname: b.lname,
-      telNo: b.telNo,
-    });
+    await internalAdapter.createUser(
+      { email, emailVerified: false, name: b.displayName, studentId: b.studentId, fname: b.fname, lname: b.lname, telNo: b.telNo },
+      { method: "email-otp" },
+    );
   }
   auth.mail.failed = false;
   await auth.api.sendVerificationOTP({ body: { email, type: "sign-in" } });

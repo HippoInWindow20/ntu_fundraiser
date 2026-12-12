@@ -172,7 +172,7 @@ export function SignIn() {
   const withPasskey = async () => {
     const { error } = await signIn.passkey();
     if (error) {
-      if (error.code === "AUTH_CANCELLED") return;
+      if ("code" in error && error.code === "AUTH_CANCELLED") return;
       return toast.error(error.message ?? "通行金鑰登入失敗");
     }
     await afterSignIn(false);

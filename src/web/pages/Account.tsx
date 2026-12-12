@@ -147,7 +147,7 @@ function Passkeys() {
     mutationFn: async () => {
       const { error } = await authClient.passkey.addPasskey({ name: deviceName() });
       // Closing the browser's dialog is not an error worth a toast.
-      if (error && error.code !== "REGISTRATION_CANCELLED") throw new Error(error.message ?? "新增失敗");
+      if (error && !("code" in error && error.code === "REGISTRATION_CANCELLED")) throw new Error(error.message ?? "新增失敗");
       return !error;
     },
     onSuccess: (added) => added && changed("已新增通行金鑰"),
