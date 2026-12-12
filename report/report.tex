@@ -331,13 +331,299 @@
         \item include the conceptual SQL statements
     \end{itemize}
 
-    \subsection{Query optimization: Insert query here}
-    \begin{itemize}
-        \item the most complicated query
-        \item analysis and optimization
-        \item indexing
-        \item efficiency gains
-    \end{itemize}
+    \subsection{Query optimization: donation analytics}
+
+    \code{DONATION} is the only relation that grows into the millions:
+    the mock dataset holds 3,092,760 donations from 70,000 users to 4,000 fundraisers over 11 semesters,
+    and the whole database is 571~MB, which has to fit in the 1~GB free plan of Neon.
+    The most complex queries in the system are the ones that aggregate this relation,
+    so we pick three of them:
+    the donation time series on the admin dashboard,
+    sorting fundraisers by popularity,
+    and the supporter loyalty analysis.
+    All timings below are the median of 7 \code{EXPLAIN ANALYZE} runs on local PostgreSQL~17,
+    produced by \code{npm run db:benchmark}.
+
+    \subsubsection{Donation time series}
+
+    The admin dashboard charts the number and amount of donations per day or per week
+    in a chosen period (by default the last 90 days), in Taiwan time.
+    The first version aggregated the raw donations in the range:
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        SELECT date_trunc($3, created_at AT TIME ZONE 'Asia/Taipei')::date AS bucket,
+               COUNT(*) AS donations, SUM(amount) AS amount,
+               COUNT(DISTINCT user_id) AS donors
+        FROM donation
+        WHERE status = 'S' AND created_at >= $1 AND created_at < $2
+        GROUP BY 1 ORDER BY 1;
+    \end{lstlisting}
+
+    \paragraph{Analysis.}
+    The last 90 days contain about 256,000 donations.
+    Without an index on \code{created_at}, PostgreSQL answers with a parallel sequential scan of the
+    whole relation in 154~ms.
+    With a B-tree index on \code{created_at}, the planner switches to a bitmap index scan,
+    and the query becomes \emph{slower} (250~ms):
+    8\% of the table is not selective enough for an index to pay off,
+    and the rows still have to be read, sorted and aggregated one by one.
+    An index can only help find rows;
+    it cannot reduce the number of rows that an aggregation has to read.
+
+    \paragraph{Optimization: a rollup table.}
+    Since the problem is the number of rows,
+    we added a summary relation (migration 005) that keeps one row per day and fundraiser:
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        CREATE TABLE donation_daily (
+            day           DATE NOT NULL,
+            fundraiser_id INT  NOT NULL REFERENCES fundraiser (fundraiser_id),
+            donations     INT  NOT NULL CHECK (donations > 0),
+            amount        INT  NOT NULL CHECK (amount > 0),
+            PRIMARY KEY (day, fundraiser_id)
+        );
+    \end{lstlisting}
+
+    It holds 197,074 rows for the 3.09 million donations (8.4~MB, plus 4.3~MB for the primary key).
+    The rewritten query reads complete days from the rollup,
+    and reads raw donations only after the last rolled-up day, which is normally just today.
+    Because the two parts never overlap, the result is exact, not an approximation:
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        WITH cutoff AS (
+            SELECT COALESCE(MAX(day) + 1, DATE '2000-01-01')::timestamp
+                   AT TIME ZONE 'Asia/Taipei' AS ts
+            FROM donation_daily
+        ),
+        days AS (
+            SELECT day, donations, amount
+            FROM donation_daily
+            WHERE day >= ($1 AT TIME ZONE 'Asia/Taipei')::date
+              AND day <  ($2 AT TIME ZONE 'Asia/Taipei')::date
+            UNION ALL
+            SELECT (created_at AT TIME ZONE 'Asia/Taipei')::date, 1, amount
+            FROM donation
+            WHERE status = 'S' AND created_at >= $1 AND created_at < $2
+              AND created_at >= (SELECT ts FROM cutoff)
+        )
+        SELECT date_trunc($3, day)::date AS bucket,
+               SUM(donations) AS donations, SUM(amount) AS amount
+        FROM days
+        GROUP BY 1 ORDER BY 1;
+    \end{lstlisting}
+
+    We compared both versions bucket by bucket and got identical results.
+    The only thing given up is the number of distinct donors:
+    a distinct count cannot be added up from daily rows,
+    and the dashboard never displayed it.
+
+    The rollup is maintained by the daily scheduled job (a Cloudflare cron trigger),
+    which runs an idempotent upsert:
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        INSERT INTO donation_daily (day, fundraiser_id, donations, amount)
+        SELECT (created_at AT TIME ZONE 'Asia/Taipei')::date, fundraiser_id,
+               COUNT(*), SUM(amount)
+        FROM donation
+        WHERE status = 'S'
+          AND created_at >= (SELECT LEAST(COALESCE(MAX(day) + 1, DATE '2000-01-01'),
+                                          (now() AT TIME ZONE 'Asia/Taipei')::date - 7)
+                                    ::timestamp AT TIME ZONE 'Asia/Taipei'
+                             FROM donation_daily)
+          AND created_at < ((now() AT TIME ZONE 'Asia/Taipei')::date)::timestamp
+                           AT TIME ZONE 'Asia/Taipei'
+        GROUP BY 1, 2
+        ON CONFLICT (day, fundraiser_id) DO UPDATE
+            SET donations = EXCLUDED.donations, amount = EXCLUDED.amount;
+    \end{lstlisting}
+
+    It recomputes every day since the last rolled-up day, or the last 7 days, whichever reaches further back.
+    If a run is missed, the next run catches up;
+    if it runs twice, the second run writes the same numbers.
+    We tested this by deleting the last three days of the rollup and triggering the job:
+    the table came back identical.
+
+    \paragraph{Indexing: BRIN instead of B-tree.}
+    Donations are only ever appended, in time order,
+    so the physical order of \code{DONATION} on disk follows \code{created_at}.
+    A BRIN (block range) index exploits this:
+    instead of one entry per row, it stores only the minimum and maximum \code{created_at}
+    of each range of 128 pages, which is enough to skip the parts of the table outside a time range.
+    We replaced the B-tree on \code{created_at} with a BRIN index (migration 006).
+    Table~\ref{tab:brin} compares the two.
+    For range scans over weeks of data, BRIN is just as fast.
+    For a very selective lookup, the donations of the last 24 hours, it is slower,
+    since it has to read a whole block range instead of exactly the matching rows,
+    but 1~ms is still acceptable.
+    In exchange, the index shrinks from 66.3~MB to 24~kB,
+    which frees more than 10\% of the database under the 1~GB limit.
+
+    \begin{table}[htbp]
+        \centering
+        \begin{tblr}{colspec={lrr}, rows={m}}
+            \hline[1pt]
+            & B-tree & BRIN\\
+            \hline[.5pt]
+            Index size & 66.3~MB & 24~kB\\
+            \hline[.5pt, dotted]
+            Donations in the last 24 hours & 0.07~ms & 1.07~ms\\
+            Time series, 90 days, raw version & 240.9~ms & 249.9~ms\\
+            Top fundraisers of the last 90 days & 100.4~ms & 99.9~ms\\
+            \hline[1pt]
+        \end{tblr}
+        \caption{B-tree and BRIN indexes on \texttt{donation(created\_at)}.}
+        \label{tab:brin}
+    \end{table}
+
+    \paragraph{Efficiency gains.}
+    The time series takes 10.6~ms for 90 days per day (from 250~ms, 24 times faster)
+    and 9.6~ms for 180 days per week (from 286~ms, 30 times faster).
+    Since the rollup grows by only a few hundred rows a day,
+    the query stays fast as the number of donations grows.
+
+    \subsubsection{Sorting fundraisers by popularity}
+
+    The fundraiser list can be sorted by popularity,
+    which is the number of donations each active fundraiser received in the last 30 days.
+    The first version computed it with a correlated subquery:
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        SELECT f.fundraiser_id, f.title
+        FROM fundraiser f
+        WHERE f.status = 'A' AND f.ends_at > now()
+        ORDER BY (SELECT COUNT(*) FROM donation d
+                  WHERE d.fundraiser_id = f.fundraiser_id AND d.status = 'S'
+                    AND d.created_at > now() - interval '30 days') DESC,
+                 f.fundraiser_id DESC
+        LIMIT 12;
+    \end{lstlisting}
+
+    The subquery runs once for every active fundraiser,
+    and without an index each run is a full scan of 3 million donations, so the query takes 10.8~seconds.
+    Even if only 12 rows are shown, every active fundraiser has to be counted before it can be sorted.
+    We rewrote it to aggregate the last 30 days once, and join the result:
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        SELECT f.fundraiser_id, f.title
+        FROM fundraiser f
+        LEFT JOIN (
+            SELECT fundraiser_id, COUNT(*) AS recent_donations
+            FROM donation
+            WHERE status = 'S' AND created_at > now() - interval '30 days'
+            GROUP BY fundraiser_id
+        ) r ON r.fundraiser_id = f.fundraiser_id
+        WHERE f.status = 'A' AND f.ends_at > now()
+        ORDER BY COALESCE(r.recent_donations, 0) DESC, f.fundraiser_id DESC
+        LIMIT 12;
+    \end{lstlisting}
+
+    The donations are now read once, and the plan becomes a single hash join.
+    With the composite index \code{donation(fundraiser\_id, created\_at)},
+    the correlated version also becomes fast (11.1~ms), since each subquery is now an index range scan,
+    but the join is still slightly faster (9.72~ms) and does not depend on the index (Table~\ref{tab:popular}).
+    We also tried computing it from \code{donation\_daily}, which took 10.4~ms.
+    The last 30 days (about 60,000 donations) are a small slice that the index already finds,
+    so the rollup brings no gain here, and the API uses the simpler join.
+
+    \begin{table}[htbp]
+        \centering
+        \begin{tblr}{colspec={lrr}, rows={m}}
+            \hline[1pt]
+            Version & Without indexes & With indexes\\
+            \hline[.5pt]
+            Correlated subquery & 10797~ms & 11.1~ms\\
+            Pre-aggregated join (used) & 110.6~ms & 9.72~ms\\
+            Rollup table & 46.0~ms & 10.4~ms\\
+            \hline[1pt]
+        \end{tblr}
+        \caption{Sorting fundraisers by popularity.}
+        \label{tab:popular}
+    \end{table}
+
+    \subsubsection{Supporter loyalty: an index that made a query slower}
+
+    This analysis counts how many different fundraisers each supporter has donated to,
+    and how many of them came back to the same fundraiser.
+    The first version used \code{COUNT(DISTINCT)}:
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        WITH per_user AS (
+            SELECT user_id, COUNT(DISTINCT fundraiser_id) AS fundraisers,
+                   COUNT(*) AS donations
+            FROM donation WHERE status = 'S'
+            GROUP BY user_id
+        )
+        SELECT CASE WHEN fundraisers >= 10 THEN '10+'
+                    ELSE fundraisers::text END AS fundraisers_supported,
+               COUNT(*) AS users, ROUND(AVG(donations), 1) AS avg_donations,
+               COUNT(*) FILTER (WHERE donations > fundraisers) AS repeat_donors
+        FROM per_user
+        GROUP BY 1 ORDER BY MIN(fundraisers);
+    \end{lstlisting}
+
+    It took 1.15~s without secondary indexes, and 4.0~s with them.
+    PostgreSQL evaluates \code{COUNT(DISTINCT)} by sorting each group,
+    so it needs its input ordered by \code{user\_id}.
+    Once \code{donation(user\_id, created\_at)} exists, the planner gets that order from the index,
+    and walks the whole index through all 3 million rows,
+    with a random access to the table for each row,
+    instead of a parallel sequential scan.
+    Raising \code{work\_mem} did not change the plan.
+
+    We rewrote the aggregation in two steps,
+    first per user and fundraiser, then per user, so that no ordering is needed:
+
+    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
+        WITH per_pair AS (
+            SELECT user_id, COUNT(*) AS donations
+            FROM donation WHERE status = 'S'
+            GROUP BY user_id, fundraiser_id
+        ),
+        per_user AS (
+            SELECT user_id, COUNT(*) AS fundraisers, SUM(donations) AS donations
+            FROM per_pair
+            GROUP BY user_id
+        )
+        SELECT ... FROM per_user GROUP BY 1 ORDER BY MIN(fundraisers);
+    \end{lstlisting}
+
+    Both \code{GROUP BY}s are done with hash aggregation over a parallel sequential scan.
+    The results are identical, and the query takes 1.6~s, 2.5 times faster than the regressed version.
+    Since it has to read every donation, it cannot get much faster without a rollup,
+    which is acceptable for an analysis run occasionally by administrators.
+    The lesson is that adding an index can change the plan of a query that does not even filter on it,
+    so the queries have to be measured again after every index.
+
+    \subsubsection{Summary}
+
+    Table~\ref{tab:optimization} summarizes the effect of the optimizations above,
+    together with the other secondary indexes (migration 002).
+    The composite \code{(foreign key, created\_at)} indexes make lookups for one user or one fundraiser
+    independent of the size of \code{DONATION},
+    and since they are ordered by time, the newest-first lists need no sorting either.
+
+    \begin{table}[htbp]
+        \centering
+        \begin{tblr}{colspec={lrrr}, rows={m}}
+            \hline[1pt]
+            Query & Before & After & Speed-up\\
+            \hline[.5pt]
+            Recent donations of a fundraiser & 41.0~ms & 0.03~ms & 1324$\times$\\
+            A user's total for one fundraiser & 41.0~ms & 0.08~ms & 500$\times$\\
+            Wallet history of a user & 60.7~ms & 0.12~ms & 519$\times$\\
+            Report hotspots & 1896~ms & 1.33~ms & 1423$\times$\\
+            \hline[.5pt, dotted]
+            Popularity sort (correlated $\to$ join + index) & 10797~ms & 9.72~ms & 1111$\times$\\
+            Time series, 90 days (raw $\to$ rollup) & 249.9~ms & 10.6~ms & 24$\times$\\
+            Time series, 180 days (raw $\to$ rollup) & 285.7~ms & 9.6~ms & 30$\times$\\
+            Supporter loyalty (regressed $\to$ two-step) & 4026~ms & 1603~ms & 2.5$\times$\\
+            \hline[.5pt, dotted]
+            Index on \texttt{donation(created\_at)} & 66.3~MB & 24~kB & \\
+            \hline[1pt]
+        \end{tblr}
+        \caption{Query times before and after optimization (3.09 million donations).}
+        \label{tab:optimization}
+    \end{table}
 
     \subsection{Transaction management and concurrency control}
 
