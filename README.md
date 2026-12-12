@@ -30,8 +30,8 @@ npm run db:up                         # 啟動 PostgreSQL (port 54329) 與 Mongo
 docker compose exec -T postgres pg_restore -U ntufun -d ntufun --no-owner --clean --if-exists < db/backup/ntufun.dump
 docker compose exec -T mongo mongorestore --gzip --archive --drop < db/backup/mongo.archive.gz
 
-# B. 重新產生（約 30 秒；--small 為開發用小資料集）
-npm run db:migrate -- --only 001,003,004
+# B. 重新產生（約 1 分鐘；--small 為開發用小資料集）
+npm run db:migrate -- --only 001,003,004,005
 npm run db:seed
 npm run mongo:seed
 ```
@@ -57,7 +57,7 @@ npm run dev                           # http://localhost:5173
 | `admin@ntufun.tw` | 平台管理員（檢舉審核、使用者停權、學期點數發放、數據分析） |
 | `organizer@ntu.edu.tw` | 發起人，管理三個熱門募資活動 |
 | `supporter@ntu.edu.tw` | 一般學生，有剩餘點數可以贊助 |
-| `<學號>@ntu.edu.tw` | 其餘三萬名模擬學生，例如 `b15408001@ntu.edu.tw` |
+| `<學號>@ntu.edu.tw` | 其餘七萬名模擬學生（110-1 起入學或在學），例如 `b15408001@ntu.edu.tw` |
 
 註冊時只需填學號與基本資料，不用設定密碼：系統會把「設定密碼」連結寄到「學號@ntu.edu.tw」，點連結設定密碼即完成註冊（同時證明你擁有該臺大信箱），之後才能登入並領取學期點數。「忘記密碼」也走同一個流程。本機開發時不會真的寄信，連結會印在 `npm run dev` 的終端機（`[email] b13705017@ntu.edu.tw · NTU FUN 設定密碼: http://...`），複製到瀏覽器打開即可。
 
@@ -83,7 +83,7 @@ npm run dev                           # http://localhost:5173
 | `npm run build` / `npm run typecheck` | 建置／型別檢查 |
 | `npm run db:migrate` | 套用 `sql/` 下尚未執行的 migration |
 | `npm run db:seed [-- --small] [-- --no-indexes]` | 產生 PostgreSQL 資料 |
-| `npm run mongo:seed` | 依 PostgreSQL 資料產生 MongoDB 行為紀錄 |
+| `npm run mongo:seed` | 依 PostgreSQL 資料產生 MongoDB 行為紀錄（最近 180 天，與保留期限相同） |
 | `npm run db:benchmark` | 有／無索引的查詢效能比較，輸出 `docs/benchmark.md` |
 | `npm run db:backup` | 匯出 `db/backup/`（pg_dump＋mongodump） |
 | `npm run images:seed [-- --remote]` | 把範例圖片放進 R2（預設本機），並把資料庫中仍是外部網址的圖片改指向它們 |
@@ -94,7 +94,7 @@ npm run dev                           # http://localhost:5173
 
 以下步驟會建立雲端資源，請自行執行。
 
-1. **Neon**：建立專案，取得連線字串（direct / unpooled），載入資料：
+1. **Neon**：建立專案，取得連線字串（direct / unpooled），載入資料（dump 約 55 MB，還原後約 571 MB）：
    ```bash
    pg_restore --no-owner --no-privileges --clean --if-exists -d "$NEON_DIRECT_URL" db/backup/ntufun.dump
    # 或：DATABASE_URL="$NEON_DIRECT_URL" npm run db:migrate && DATABASE_URL="$NEON_DIRECT_URL" npm run db:seed
@@ -132,7 +132,7 @@ npm run dev                           # http://localhost:5173
 ### 免費方案注意事項
 
 - Workers 免費方案每個請求的 CPU 時間上限為 10 ms。密碼雜湊改用 WebCrypto 原生的 PBKDF2（50,000 次，本機約 5 ms），避免 better-auth 預設 scrypt 超時；若正式環境偶爾出現 CPU 超時，可降低 `src/shared/password.ts` 的 `PBKDF2_ITERATIONS`（既有雜湊仍可驗證）或改用付費方案。
-- 資料量配合免費額度：PostgreSQL 約 160 MB（Neon 0.5 GB），MongoDB 約 200 MB（Atlas M0 512 MB），R2 範例圖片約 2 MB（免費 10 GB）。上傳的圖片會先在瀏覽器縮小並轉成 WebP（封面最長邊 1600 px、大頭貼 256 px），API 只接受 2 MB 以下的 JPEG／PNG／WebP。
+- 資料量配合免費額度：PostgreSQL 約 571 MB（310 萬筆贊助；Neon 每個專案 1 GB），MongoDB 約 330 MB（原始事件保留 180 天，由 TTL 索引自動刪除；Atlas M0 512 MB），R2 範例圖片約 2 MB（免費 10 GB）。上傳的圖片會先在瀏覽器縮小並轉成 WebP（封面最長邊 1600 px、大頭貼 256 px），API 只接受 2 MB 以下的 JPEG／PNG／WebP。
 - 使用者換掉或移除的圖片不會從 R2 刪除。
 
 ## 專案結構
