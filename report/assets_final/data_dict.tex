@@ -1,0 +1,464 @@
+% !TeX program = pdflatex
+% Also compiles with xelatex / lualatex.
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=15mm,bottom=18mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{textcomp,array,longtable,needspace,xcolor}
+\renewcommand{\familydefault}{\sfdefault}
+\definecolor{codecolor}{HTML}{7D6228}
+\newcommand{\code}[1]{\leavevmode{\ttfamily\scriptsize\color{codecolor}\hyphenchar\font=-1 #1}}
+\newlength{\colgap}\setlength{\colgap}{6pt}
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.15}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlength{\LTleft}{0pt}\setlength{\LTright}{\fill}
+\setlength{\LTpre}{2pt}\setlength{\LTpost}{3pt}
+\setlength{\parindent}{0pt}
+\raggedbottom
+% row rules: \Rk forbids a page break after the row, \Rb allows one
+\newcommand{\Rk}{\noalign{\hrule height\arrayrulewidth\nobreak}}
+\newcommand{\Rb}{\noalign{\hrule height\arrayrulewidth\penalty-50 }}
+% table heading: break the page first only if fewer than a few rows would fit under it
+\newcommand{\dbtable}[2][12]{\needspace{#1\baselineskip}\vspace{6pt}{\ttfamily\large\color{codecolor}#2}\par\nopagebreak}
+
+\begin{document}
+\footnotesize
+{\LARGE Appendix 1: Data Dictionary}\par\vspace{3pt}\hrule
+
+\dbtable{USERS}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{ID} & User ID & \code{INT} & PK & \code{NOT NULL}, Auto &  \\ \Rk
+\code{STUDENT\_ID} & Student ID & \code{CHAR(9)} &  & \code{NOT NULL}, Unique when STATUS = A & \code{\textasciicircum{}[a-z][0-9]\{2\}\allowbreak[0-9a-z][0-9]\{5\}\$} \\ \Rb
+\code{FNAME} & Given Name & \code{VARCHAR(100)} &  & \code{NOT NULL} &  \\ \Rb
+\code{LNAME} & Family Name & \code{VARCHAR(100)} &  & \code{NOT NULL} &  \\ \Rb
+\code{DISPLAY\_NAME} & Display Name & \code{VARCHAR(50)} &  & \code{NOT NULL} &  \\ \Rb
+\code{EMAIL} & Email Address & \code{VARCHAR(100)} & UNIQUE & \code{NOT NULL} &  \\ \Rb
+\code{EMAIL\_VERIFIED} & Whether Email Is Verified & \code{BOOLEAN} &  & \code{NOT NULL}, Default(\code{false}) &  \\ \Rb
+\code{TEL\_NO} & Telephone Number & \code{VARCHAR(20)} &  & \code{NOT NULL} &  \\ \Rb
+\code{PFP\_URL} & Image URL of Profile Picture & \code{VARCHAR(200)} &  &  &  \\ \Rb
+\code{ACCOUNT\_BALANCE} & Current Account Balance & \code{INT} &  & \code{NOT NULL}, Default(\code{0}) & $\geq$ 0 \\ \Rb
+\code{ROLE} & User Role in the System & \code{VARCHAR(20)} &  & \code{NOT NULL}, Default(\code{\textquotesingle{}user\textquotesingle{}}) & \{user, admin\} \\ \Rb
+\code{STATUS} & Status of User & \code{CHAR(1)} &  & \code{NOT NULL}, Default(\code{\textquotesingle{}A\textquotesingle{}}) & A: Active\newline D: Deleted \\ \Rb
+\code{BANNED} & Whether User Is Banned & \code{BOOLEAN} &  & \code{NOT NULL}, Default(\code{false}) &  \\ \Rb
+\code{BAN\_REASON} & Reason for Ban & \code{TEXT} &  &  &  \\ \Rb
+\code{BAN\_EXPIRES} & Time when Ban Expires & \code{TIMESTAMPTZ} &  &  &  \\ \Rb
+\code{CREATED\_AT} & Time of Creation & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rk
+\code{UPDATED\_AT} & Time of Last Update & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable{ACCOUNT}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{ID} & Account Record ID & \code{INT} & PK & \code{NOT NULL}, Auto &  \\ \Rk
+\code{USER\_ID} & User ID of Account Owner & \code{INT} & FK: \code{USERS\allowbreak(ID)} & \code{NOT NULL} &  \\ \Rb
+\code{ACCOUNT\_ID} & Account ID at Provider & \code{TEXT} &  & \code{NOT NULL} &  \\ \Rb
+\code{PROVIDER\_ID} & Authentication Provider ID & \code{TEXT} &  & \code{NOT NULL} &  \\ \Rb
+\code{ACCESS\_TOKEN} & Access Token & \code{TEXT} &  &  &  \\ \Rb
+\code{REFRESH\_TOKEN} & Refresh Token & \code{TEXT} &  &  &  \\ \Rb
+\code{ID\_TOKEN} & ID Token & \code{TEXT} &  &  &  \\ \Rb
+\code{ACCESS\_TOKEN\_EXPIRES\_AT} & Time when Access Token Expires & \code{TIMESTAMPTZ} &  &  &  \\ \Rb
+\code{REFRESH\_TOKEN\_EXPIRES\_AT} & Time when Refresh Token Expires & \code{TIMESTAMPTZ} &  &  &  \\ \Rb
+\code{SCOPE} & Authorized Scope & \code{TEXT} &  &  &  \\ \Rb
+\code{PASSWORD} & Password Credential (unused since passwordless sign-in) & \code{TEXT} &  &  &  \\ \Rb
+\code{CREATED\_AT} & Time of Creation & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rk
+\code{UPDATED\_AT} & Time of Last Update & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{USER\_ID:}\allowbreak\code{USERS\allowbreak(ID)}} & Cascade & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable{SESSION}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{ID} & Session ID & \code{INT} & PK & \code{NOT NULL}, Auto &  \\ \Rk
+\code{USER\_ID} & User ID of Session Owner & \code{INT} & FK: \code{USERS\allowbreak(ID)} & \code{NOT NULL} &  \\ \Rb
+\code{TOKEN} & Session Token & \code{TEXT} & UNIQUE & \code{NOT NULL} &  \\ \Rb
+\code{EXPIRES\_AT} & Time when Session Expires & \code{TIMESTAMPTZ} &  & \code{NOT NULL} &  \\ \Rb
+\code{IP\_ADDRESS} & IP Address of Client & \code{TEXT} &  &  &  \\ \Rb
+\code{USER\_AGENT} & User Agent of Client & \code{TEXT} &  &  &  \\ \Rb
+\code{IMPERSONATED\_BY} & User ID of Impersonator & \code{INT} & FK: \code{USERS\allowbreak(ID)} &  &  \\ \Rb
+\code{CREATED\_AT} & Time of Creation & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rk
+\code{UPDATED\_AT} & Time of Last Update & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{IMPERSONATED\_BY:}\allowbreak\code{USERS\allowbreak(ID)}} & Set Null & No Action & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{USER\_ID:}\allowbreak\code{USERS\allowbreak(ID)}} & Cascade & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable{PASSKEY}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{ID} & Passkey ID & \code{INT} & PK & \code{NOT NULL}, Auto &  \\ \Rk
+\code{NAME} & Name of Passkey & \code{TEXT} &  &  &  \\ \Rb
+\code{PUBLIC\_KEY} & Public Key & \code{TEXT} &  & \code{NOT NULL} &  \\ \Rb
+\code{USER\_ID} & User ID of Passkey Owner & \code{INT} & FK: \code{USERS\allowbreak(ID)} & \code{NOT NULL} &  \\ \Rb
+\code{CREDENTIAL\_ID} & Credential ID & \code{TEXT} & UNIQUE & \code{NOT NULL} &  \\ \Rb
+\code{COUNTER} & WebAuthn Signature Counter & \code{INT} &  & \code{NOT NULL} & $\geq$ 0 \\ \Rb
+\code{DEVICE\_TYPE} & Type of Authenticator Device & \code{TEXT} &  & \code{NOT NULL} & \{singleDevice, multiDevice\} \\ \Rb
+\code{BACKED\_UP} & Whether Passkey Is Backed Up & \code{BOOLEAN} &  & \code{NOT NULL} &  \\ \Rb
+\code{TRANSPORTS} & Supported Transports & \code{TEXT} &  &  &  \\ \Rb
+\code{AAGUID} & Authenticator Attestation GUID (AAGUID) & \code{TEXT} &  &  &  \\ \Rk
+\code{CREATED\_AT} & Time of Creation & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{USER\_ID:}\allowbreak\code{USERS\allowbreak(ID)}} & Cascade & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable{VERIFICATION}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{ID} & Verification Record ID & \code{INT} & PK & \code{NOT NULL}, Auto &  \\ \Rk
+\code{IDENTIFIER} & Target being Verified & \code{TEXT} &  & \code{NOT NULL} &  \\ \Rb
+\code{VALUE} & Verification Value, e.g. 6-digit Email OTP (One-Time Password) & \code{TEXT} &  & \code{NOT NULL} &  \\ \Rb
+\code{EXPIRES\_AT} & Time when Verification Expires & \code{TIMESTAMPTZ} &  & \code{NOT NULL} &  \\ \Rb
+\code{CREATED\_AT} & Time of Creation & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rk
+\code{UPDATED\_AT} & Time of Last Update & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable{FUNDRAISER}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{FUNDRAISER\_ID} & Fundraiser ID & \code{INT} & PK & \code{NOT NULL}, Auto &  \\ \Rk
+\code{TITLE} & Title of Fundraiser & \code{VARCHAR(100)} &  & \code{NOT NULL} &  \\ \Rb
+\code{DESCRIPTION} & Description of Fundraiser & \code{VARCHAR(1000)} &  & \code{NOT NULL} &  \\ \Rb
+\code{CREATED\_BY} & Name of Representing Group/Individual & \code{VARCHAR(100)} &  & \code{NOT NULL} &  \\ \Rb
+\code{CREATED\_AT} & Time of Creation & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rb
+\code{ENDS\_AT} & Time when Fundraising Ends & \code{TIMESTAMPTZ} &  & \code{NOT NULL} &  \\ \Rb
+\code{AMOUNT\_RAISED} & Current Raised Amount (derived from donations) & \code{INT} &  & \code{NOT NULL}, Default(\code{0}) & $\geq$ 0 \\ \Rk
+\code{STATUS} & Status of Fundraiser & \code{CHAR(1)} &  & \code{NOT NULL}, Default(\code{\textquotesingle{}A\textquotesingle{}}) & A: Active\newline C: Closed\newline D: Deleted \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable[16]{FUNDRAISER\_IMAGE}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{FUNDRAISER\_ID} & Fundraiser ID & \code{INT} & PK, FK: \code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)} & \code{NOT NULL} &  \\ \Rk
+\code{SEQ\_NO} & Sequence Number of Preview Image & \code{INT} & PK & \code{NOT NULL} & [1, 20] \\ \Rk
+\code{URL} & Image URL & \code{VARCHAR(200)} &  & \code{NOT NULL} &  \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{FUNDRAISER\_ID:}\allowbreak\code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)}} & Cascade & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable[16]{FUNDRAISER\_TAG}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{FUNDRAISER\_ID} & Fundraiser ID & \code{INT} & PK, FK: \code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)} & \code{NOT NULL} &  \\ \Rk
+\code{TAG} & Tag (trimmed, no leading \#, lower-case Latin letters) & \code{VARCHAR(20)} & PK & \code{NOT NULL} & Non-empty; no comma (half- or full-width), ideographic comma or \# \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{FUNDRAISER\_ID:}\allowbreak\code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)}} & Cascade & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable[16]{FUNDRAISER\_STAFF}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{USER\_ID} & User ID & \code{INT} & PK, FK: \code{USERS\allowbreak(ID)} & \code{NOT NULL} &  \\ \Rk
+\code{FUNDRAISER\_ID} & Fundraiser ID & \code{INT} & PK, FK: \code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)} & \code{NOT NULL} &  \\ \Rk
+\code{ROLE} & Staff Role in the Fundraiser & \code{VARCHAR(20)} &  & \code{NOT NULL} & \{admin, staff\} \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{FUNDRAISER\_ID:}\allowbreak\code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)}} & Cascade & Cascade & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{USER\_ID:}\allowbreak\code{USERS\allowbreak(ID)}} & Cascade & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable{MILESTONE}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{FUNDRAISER\_ID} & Fundraiser ID & \code{INT} & PK, FK: \code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)} & \code{NOT NULL} &  \\ \Rk
+\code{SEQ\_NO} & Order of Milestone & \code{INT} & PK & \code{NOT NULL} &  \\ \Rb
+\code{NAME} & Name of Milestone & \code{VARCHAR(100)} &  & \code{NOT NULL} &  \\ \Rb
+\code{DESCRIPTION} & Description of Milestone & \code{VARCHAR(500)} &  & \code{NOT NULL} &  \\ \Rb
+\code{GOAL\_AMT} & Target Amount & \code{INT} &  & \code{NOT NULL} & \textgreater{} 0 \\ \Rk
+\code{STATUS} & Whether Milestone is Reached (derived) & \code{CHAR(1)} &  & \code{NOT NULL}, Default(\code{\textquotesingle{}F\textquotesingle{}}) & F: Not yet reached\newline R: Reached \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{FUNDRAISER\_ID:}\allowbreak\code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)}} & Cascade & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable{TIER}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{FUNDRAISER\_ID} & Fundraiser ID & \code{INT} & PK, FK: \code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)} & \code{NOT NULL} &  \\ \Rk
+\code{SEQ\_NO} & Order of Tier & \code{INT} & PK & \code{NOT NULL} &  \\ \Rb
+\code{NAME} & Name of Tier & \code{VARCHAR(100)} &  & \code{NOT NULL} &  \\ \Rb
+\code{DESCRIPTION} & Description of Tier & \code{VARCHAR(500)} &  & \code{NOT NULL} &  \\ \Rk
+\code{MIN\_AMOUNT} & Minimum Donation Amount & \code{INT} &  & \code{NOT NULL} & \textgreater{} 0 \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{FUNDRAISER\_ID:}\allowbreak\code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)}} & Cascade & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable{POST}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{POST\_ID} & Post ID & \code{INT} & PK & \code{NOT NULL}, Auto &  \\ \Rk
+\code{FUNDRAISER\_ID} & Fundraiser ID & \code{INT} & FK: \code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)} & \code{NOT NULL} &  \\ \Rb
+\code{CREATOR\_ID} & User ID of Creator & \code{INT} & FK: \code{USERS\allowbreak(ID)} & \code{NOT NULL} &  \\ \Rb
+\code{TITLE} & Title of Post & \code{VARCHAR(100)} &  & \code{NOT NULL} &  \\ \Rb
+\code{CONTENT} & Post Content & \code{VARCHAR(1000)} &  & \code{NOT NULL} &  \\ \Rb
+\code{CREATED\_AT} & Time of Post Creation & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rb
+\code{STATUS} & Status of Post & \code{CHAR(1)} &  & \code{NOT NULL}, Default(\code{\textquotesingle{}A\textquotesingle{}}) & A: Active\newline D: Deleted \\ \Rk
+\code{LAST\_MODIFIED\_AT} & Time of Last Modification & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{CREATOR\_ID:}\allowbreak\code{USERS\allowbreak(ID)}} & Restrict & Cascade & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{FUNDRAISER\_ID:}\allowbreak\code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)}} & Restrict & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable{COMMENT\_FUNDRAISER}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{COMMENT\_ID} & Comment ID & \code{INT} & PK & \code{NOT NULL}, Auto &  \\ \Rk
+\code{USER\_ID} & User ID of Comment Creator & \code{INT} & FK: \code{USERS\allowbreak(ID)} & \code{NOT NULL} &  \\ \Rb
+\code{FUNDRAISER\_ID} & Fundraiser ID & \code{INT} & FK: \code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)} & \code{NOT NULL} &  \\ \Rb
+\code{TITLE} & Title of Comment & \code{VARCHAR(100)} &  &  &  \\ \Rb
+\code{CONTENT} & Comment Content & \code{VARCHAR(1000)} &  & \code{NOT NULL} &  \\ \Rb
+\code{CREATED\_AT} & Time of Comment Creation & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rb
+\code{REPLY\_TO} & Comment ID of the Original Comment & \code{INT} & FK: \code{COMMENT\_FUNDRAISER\allowbreak(COMMENT\_ID)} &  &  \\ \Rb
+\code{STATUS} & Status of Comment & \code{CHAR(1)} &  & \code{NOT NULL}, Default(\code{\textquotesingle{}A\textquotesingle{}}) & A: Active\newline D: Deleted \\ \Rk
+\code{LAST\_MODIFIED\_AT} & Time of Last Modification & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{FUNDRAISER\_ID:}\allowbreak\code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)}} & Restrict & Cascade & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{REPLY\_TO:}\allowbreak\code{COMMENT\_FUNDRAISER\allowbreak(COMMENT\_ID)}} & Restrict & Cascade & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{USER\_ID:}\allowbreak\code{USERS\allowbreak(ID)}} & Restrict & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable{COMMENT\_POST}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{COMMENT\_ID} & Comment ID & \code{INT} & PK & \code{NOT NULL}, Auto &  \\ \Rk
+\code{USER\_ID} & User ID of Comment Creator & \code{INT} & FK: \code{USERS\allowbreak(ID)} & \code{NOT NULL} &  \\ \Rb
+\code{POST\_ID} & Post ID & \code{INT} & FK: \code{POST\allowbreak(POST\_ID)} & \code{NOT NULL} &  \\ \Rb
+\code{TITLE} & Title of Comment & \code{VARCHAR(100)} &  &  &  \\ \Rb
+\code{CONTENT} & Comment Content & \code{VARCHAR(1000)} &  & \code{NOT NULL} &  \\ \Rb
+\code{CREATED\_AT} & Time of Comment Creation & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rb
+\code{REPLY\_TO} & Comment ID of the Original Comment & \code{INT} & FK: \code{COMMENT\_POST\allowbreak(COMMENT\_ID)} &  &  \\ \Rb
+\code{STATUS} & Status of Comment & \code{CHAR(1)} &  & \code{NOT NULL}, Default(\code{\textquotesingle{}A\textquotesingle{}}) & A: Active\newline D: Deleted \\ \Rk
+\code{LAST\_MODIFIED\_AT} & Time of Last Modification & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{POST\_ID:}\allowbreak\code{POST\allowbreak(POST\_ID)}} & Restrict & Cascade & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{REPLY\_TO:}\allowbreak\code{COMMENT\_POST\allowbreak(COMMENT\_ID)}} & Restrict & Cascade & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{USER\_ID:}\allowbreak\code{USERS\allowbreak(ID)}} & Restrict & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable{REPORT}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{REPORT\_ID} & Report ID & \code{INT} & PK & \code{NOT NULL}, Auto &  \\ \Rk
+\code{USER\_ID} & User ID of Reporter & \code{INT} & FK: \code{USERS\allowbreak(ID)} & \code{NOT NULL} &  \\ \Rb
+\code{FUNDRAISER\_ID} & Reported Fundraiser ID & \code{INT} & FK: \code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)} & \code{NOT NULL} &  \\ \Rb
+\code{TITLE} & Title of Report & \code{VARCHAR(100)} &  & \code{NOT NULL} &  \\ \Rb
+\code{CONTENT} & Report Content & \code{VARCHAR(1000)} &  &  &  \\ \Rb
+\code{SUBMITTED\_AT} & Time of Report Submission & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rk
+\code{STATUS} & Review Status of Report & \code{CHAR(1)} &  & \code{NOT NULL}, Default(\code{\textquotesingle{}A\textquotesingle{}}) & A: Awaiting review\newline R: Reviewed \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{FUNDRAISER\_ID:}\allowbreak\code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)}} & Restrict & Cascade & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{USER\_ID:}\allowbreak\code{USERS\allowbreak(ID)}} & Restrict & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable{DONATION}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{DONATION\_ID} & Donation ID & \code{INT} & PK & \code{NOT NULL}, Auto &  \\ \Rk
+\code{USER\_ID} & User ID of Donor & \code{INT} & FK: \code{USERS\allowbreak(ID)} & \code{NOT NULL} &  \\ \Rb
+\code{FUNDRAISER\_ID} & Receiving Fundraiser ID & \code{INT} & FK: \code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)} & \code{NOT NULL} &  \\ \Rb
+\code{AMOUNT} & Donation Amount & \code{INT} &  & \code{NOT NULL} & \textgreater{} 0 \\ \Rb
+\code{CREATED\_AT} & Time of Donation & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rk
+\code{STATUS} & Result Status & \code{CHAR(1)} &  & \code{NOT NULL}, Default(\code{\textquotesingle{}S\textquotesingle{}}) & S: Success\newline F: Failed \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{FUNDRAISER\_ID:}\allowbreak\code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)}} & Restrict & Cascade & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{USER\_ID:}\allowbreak\code{USERS\allowbreak(ID)}} & Restrict & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable{DONATION\_DAILY}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{DAY} & Calendar Day in Asia/Taipei & \code{DATE} & PK & \code{NOT NULL} &  \\ \Rk
+\code{FUNDRAISER\_ID} & Fundraiser ID & \code{INT} & PK, FK: \code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)} & \code{NOT NULL} &  \\ \Rb
+\code{DONATIONS} & Number of Donations on the Day (derived) & \code{INT} &  & \code{NOT NULL} & \textgreater{} 0 \\ \Rk
+\code{AMOUNT} & Total Donation Amount on the Day (derived) & \code{INT} &  & \code{NOT NULL} & \textgreater{} 0 \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{FUNDRAISER\_ID:}\allowbreak\code{FUNDRAISER\allowbreak(FUNDRAISER\_ID)}} & Restrict & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable{TOPUP}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{ORDER\_ID} & Order ID & \code{INT} & PK & \code{NOT NULL}, Auto &  \\ \Rk
+\code{USER\_ID} & User ID of Order Placer & \code{INT} & FK: \code{USERS\allowbreak(ID)} & \code{NOT NULL} &  \\ \Rb
+\code{AMOUNT} & Topup Amount & \code{INT} &  & \code{NOT NULL} & \textgreater{} 0 \\ \Rb
+\code{CREATED\_AT} & Time of Order Creation & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rb
+\code{STATUS} & Result Status & \code{CHAR(1)} &  & \code{NOT NULL}, Default(\code{\textquotesingle{}P\textquotesingle{}}) & P: Pending\newline S: Success\newline F: Failed \\ \Rk
+\code{TYPE} & Source of Topup & \code{CHAR(1)} &  & \code{NOT NULL}, Default(\code{\textquotesingle{}P\textquotesingle{}}) & P: PayUNi payment\newline G: Semester grant \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{USER\_ID:}\allowbreak\code{USERS\allowbreak(ID)}} & Restrict & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable{TRANSACTION\_EVENT}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{EVENT\_ID} & Transaction Event ID & \code{INT} & PK & \code{NOT NULL}, Auto &  \\ \Rk
+\code{ORDER\_ID} & Order ID & \code{INT} & FK: \code{TOPUP\allowbreak(ORDER\_ID)} & \code{NOT NULL} &  \\ \Rb
+\code{EVENT\_TYPE} & Event Type & \code{VARCHAR(10)} &  & \code{NOT NULL} & \{return, notify\} \\ \Rb
+\code{PAYUNI\_TRADE\_NO} & PayUNi Trade Number & \code{VARCHAR(25)} &  & \code{NOT NULL} &  \\ \Rb
+\code{AMOUNT} & Transaction Amount & \code{INT} &  & \code{NOT NULL} &  \\ \Rb
+\code{RECEIVED\_AT} & Time of Receiving & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rk
+\code{STATUS} & Result Status & \code{CHAR(1)} &  & \code{NOT NULL} & S: Success\newline F: Failed \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{ORDER\_ID:}\allowbreak\code{TOPUP\allowbreak(ORDER\_ID)}} & Restrict & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable{ADMIN\_LOG}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{LOG\_ID} & Log ID & \code{INT} & PK & \code{NOT NULL}, Auto &  \\ \Rk
+\code{ADMIN\_ID} & User ID of Administrator & \code{INT} & FK: \code{USERS\allowbreak(ID)} & \code{NOT NULL} &  \\ \Rb
+\code{ACTION} & Action Performed, e.g. report.remove, user.ban & \code{VARCHAR(40)} &  & \code{NOT NULL} &  \\ \Rb
+\code{TARGET\_TYPE} & Type of Target & \code{VARCHAR(20)} &  & \code{NOT NULL} & \{fundraiser, report, user, post, comment\_fundraiser, comment\_post, grant\} \\ \Rb
+\code{TARGET\_ID} & ID of Target (NULL for a semester grant) & \code{INT} &  &  &  \\ \Rb
+\code{DETAIL} & What Changed & \code{JSONB} &  & \code{NOT NULL}, Default(\code{\textquotesingle{}\{\}\textquotesingle{}}) &  \\ \Rk
+\code{CREATED\_AT} & Time of Action & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \Rk
+\noalign{\vskip4pt}
+\noalign{\hrule height\arrayrulewidth\nobreak}
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\textbf{Referential Triggers}} & \textbf{On Delete} & \textbf{On Update} & \\ \Rk
+\multicolumn{3}{@{}L{\dimexpr 0.555\linewidth-\colgap\relax}}{\code{ADMIN\_ID:}\allowbreak\code{USERS\allowbreak(ID)}} & Restrict & Cascade & \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\dbtable[16]{SCHEMA\_MIGRATIONS}
+\begin{longtable}{@{}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.215\linewidth-\colgap\relax}L{\dimexpr 0.125\linewidth-\colgap\relax}L{\dimexpr 0.16\linewidth-\colgap\relax}L{\dimexpr 0.155\linewidth-\colgap\relax}L{\dimexpr 0.13\linewidth-\colgap\relax}@{}}
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endfirsthead
+\Rk
+\textbf{Column Name} & \textbf{Meaning} & \textbf{Data Type} & \textbf{Key} & \textbf{Constraint} & \textbf{Domain} \\ \Rk
+\endhead
+\code{NAME} & Migration Name & \code{TEXT} & PK & \code{NOT NULL} &  \\ \Rk
+\code{APPLIED\_AT} & Time when Migration was Applied & \code{TIMESTAMPTZ} &  & \code{NOT NULL}, Default(\code{now()}) &  \\ \noalign{\nobreak\hrule height\arrayrulewidth}
+\end{longtable}
+
+\end{document}
