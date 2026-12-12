@@ -2,9 +2,11 @@
 
 `001_schema.sql` implements the relational schema from the proposal (Figure 2 and Appendix 1).
 `003_fundraiser_tag.sql` adds fundraiser tags; `004_fundraiser_ends_at_required.sql` makes the deadline mandatory.
+`005_donation_daily.sql` adds the `donation_daily` rollup, which `rollup/donation_daily_refresh.sql` fills (daily cron).
 `002_indexes.sql` holds the secondary indexes, kept separate so they can be benchmarked
-(`npm run db:benchmark`, results in `docs/benchmark.md`). `analytics/` holds the analysis queries
-that the admin dashboard runs.
+(`npm run db:benchmark`, results in `docs/benchmark.md`); `006_donation_created_brin.sql` replaces its
+B-tree on `donation(created_at)` with a BRIN index. `analytics/` holds the analysis queries that the admin
+dashboard runs.
 
 ## Differences from the proposal's data dictionary
 
@@ -29,6 +31,7 @@ The final report should be updated to match these changes.
 | `FUNDRAISER_TAG` | — | new table (`fundraiser_id`, `tag`), PK on both, `003_fundraiser_tag.sql`; every fundraiser needs 1–10 tags of up to 20 characters | lets users filter fundraisers by topic; tags are stored normalized (no leading `#`, Latin letters lower-cased, no commas) so a filter is an equality match |
 | `FUNDRAISER.ENDS_AT` | nullable | NOT NULL (`004_fundraiser_ends_at_required.sql`; fundraisers that had none were given 2027-04-18 23:59:59 Asia/Taipei) | every fundraiser must have a deadline |
 | `FUNDRAISER_IMAGE.URL`, `USER.PFP_URL` | any image URL | only `/api/images/<key>`, an object in the R2 bucket uploaded through `POST /api/uploads` (or the seed pool `seed-cover-NN` / `seed-avatar-NN`) | the images are stored by the platform instead of hot-linked; the column types are unchanged |
+| `DONATION_DAILY` | — | new table (`day`, `fundraiser_id`, `donations`, `amount`), PK (`day`, `fundraiser_id`), `005_donation_daily.sql` | derived rollup of `donation` for the dashboard time series (see docs/implementation-notes.md §4); deliberately redundant, maintained by the daily cron, never edited by users |
 | Referential triggers | everything `ON DELETE CASCADE` | see below | the course brief warns that cascading deletes destroy history |
 
 ### Delete behaviour

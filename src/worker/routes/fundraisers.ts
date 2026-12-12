@@ -63,8 +63,10 @@ const SORT_SQL = {
   popular: "COALESCE(r.recent_donations, 0) DESC",
 } as const;
 
-// Aggregating recent donations once and joining is ~2x faster than a correlated subquery per
-// fundraiser with indexes, and ~100x faster without them (docs/benchmark.md).
+// Aggregating recent donations once and joining is ~100x faster than a correlated subquery per
+// fundraiser without indexes and still a bit faster with them. Reading complete days from the
+// donation_daily rollup instead was measured too and gained nothing: 30 days are a small slice
+// of donation that the index already finds (docs/benchmark.md).
 const POPULAR_JOIN = `LEFT JOIN (
     SELECT fundraiser_id, COUNT(*) AS recent_donations FROM donation
     WHERE status = 'S' AND created_at > now() - interval '30 days'
