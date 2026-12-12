@@ -13,15 +13,11 @@ export function FundraiserCard({ f, linkSearch }: { f: FundraiserSummary; linkSe
   return (
     <Link to={`/fundraisers/${f.fundraiser_id}${linkSearch ?? ""}`} className="group">
       <Card className="h-full gap-0 overflow-hidden py-0 transition-shadow group-hover:shadow-md">
-        {/* Images are absolutely positioned so the box stays 16:9 whatever the cover's own shape (a
-            normal-flow image's intrinsic height would stretch it). The whole cover is shown, uncropped,
-            over a blurred copy of itself that fills the bars a non-16:9 image would leave. */}
+        {/* The image is absolutely positioned so the box stays 16:9 whatever the cover's own shape (a
+            normal-flow image's intrinsic height would stretch it); object-cover then crops it to fill. */}
         <div className="relative aspect-[16/9] shrink-0 overflow-hidden bg-muted">
           {f.cover_url ? (
-            <>
-              <img src={f.cover_url} alt="" aria-hidden loading="lazy" className="absolute inset-0 size-full scale-110 object-cover opacity-60 blur-xl" />
-              <img src={f.cover_url} alt="" loading="lazy" className="absolute inset-0 size-full object-contain" />
-            </>
+            <img src={f.cover_url} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />
           ) : (
             <div className="flex size-full items-center justify-center text-muted-foreground">
               <ImageOff />
