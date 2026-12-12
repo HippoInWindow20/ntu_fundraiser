@@ -29,9 +29,10 @@ npm run db:up                         # 啟動 PostgreSQL (port 54329) 與 Mongo
 # A. 從備份還原（最快，與報告中的數據一致）
 docker compose exec -T postgres pg_restore -U ntufun -d ntufun --no-owner --clean --if-exists < db/backup/ntufun.dump
 docker compose exec -T mongo mongorestore --gzip --archive --drop < db/backup/mongo.archive.gz
+npm run db:migrate                    # 套用備份之後新增的 migration
 
 # B. 重新產生（約 1 分鐘；--small 為開發用小資料集）
-npm run db:migrate -- --only 001,003,004,005,007
+npm run db:migrate -- --only 001,003,004,005,007,008
 npm run db:seed
 npm run mongo:seed
 ```
