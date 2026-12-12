@@ -27,6 +27,7 @@ The final report should be updated to match these changes.
 | `TOPUP` | — | `type` {P PayUNi payment, G semester grant} | the 1000-credit semester grant needs a record in the credit history |
 | Creator of a fundraiser | `CREATED_BY` | `created_by` stays the display name of the group/person; the creator is the first `fundraiser_staff` row with role `admin` | `CREATED_BY` is a name, not a user FK |
 | `FUNDRAISER_TAG` | — | new table (`fundraiser_id`, `tag`), PK on both, `003_fundraiser_tag.sql`; every fundraiser needs 1–10 tags of up to 20 characters | lets users filter fundraisers by topic; tags are stored normalized (no leading `#`, Latin letters lower-cased, no commas) so a filter is an equality match |
+| `FUNDRAISER_IMAGE.URL`, `USER.PFP_URL` | any image URL | only `/api/images/<key>`, an object in the R2 bucket uploaded through `POST /api/uploads` (or the seed pool `seed-cover-NN` / `seed-avatar-NN`) | the images are stored by the platform instead of hot-linked; the column types are unchanged |
 | Referential triggers | everything `ON DELETE CASCADE` | see below | the course brief warns that cascading deletes destroy history |
 
 ### Delete behaviour
