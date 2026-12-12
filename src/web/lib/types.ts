@@ -52,6 +52,8 @@ export interface FundraiserDetail {
   milestones: Milestone[];
   tiers: Tier[];
   staff: StaffMember[];
+  /** Name and email of each active 負責人, as the fundraiser's contact; null when signed out. */
+  contacts: { display_name: string; email: string }[] | null;
   me: { totalDonated: number; tier: Tier | null; role: "admin" | "staff" | null } | null;
 }
 

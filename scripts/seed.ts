@@ -10,7 +10,7 @@
 // Usage: npm run db:seed                 full dataset (~70k users, ~3M donations since 110-1)
 //        npm run db:seed -- --small      quick dataset for development
 //        npm run db:seed -- --no-indexes leave out the secondary indexes of sql/002 and 006 (for before/after benchmarks)
-// Requires sql/001, 003, 004 and 005 to be applied (npm run db:migrate -- --only 001,003,004,005). Existing data is replaced.
+// Requires sql/001, 003, 004, 005 and 007 to be applied (npm run db:migrate -- --only 001,003,004,005,007). Existing data is replaced.
 // The secondary indexes (002, then 006 which swaps one of them for BRIN) are rebuilt after loading.
 import { fakerZH_TW as faker } from "@faker-js/faker";
 import { readFileSync } from "node:fs";
@@ -502,9 +502,9 @@ async function copy(client: pg.Client, table: string, columns: string[], rows: I
 
 const client = new pg.Client({ connectionString: DATABASE_URL });
 await client.connect();
-const exists = await client.query("SELECT to_regclass('public.users') IS NOT NULL AND to_regclass('public.fundraiser_tag') IS NOT NULL AND to_regclass('public.donation_daily') IS NOT NULL AS t");
+const exists = await client.query("SELECT to_regclass('public.users') IS NOT NULL AND to_regclass('public.fundraiser_tag') IS NOT NULL AND to_regclass('public.donation_daily') IS NOT NULL AND to_regclass('public.admin_log') IS NOT NULL AS t");
 if (!exists.rows[0].t) {
-  console.error("schema missing: run `npm run db:migrate -- --only 001,003,004,005` first");
+  console.error("schema missing: run `npm run db:migrate -- --only 001,003,004,005,007` first");
   process.exit(1);
 }
 

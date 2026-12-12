@@ -50,7 +50,7 @@ export function Home() {
     <div className="space-y-6">
       {!searching && page === 1 && (
         <section className="rounded-2xl bg-gradient-to-br from-primary/15 via-accent to-background px-6 py-10">
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">每個臺大人的夢想，都值得被支持</h1>
+          <h1 className="text-3xl font-bold sm:text-4xl">每個臺大人的夢想，都值得被支持</h1>
           <p className="mt-3 max-w-2xl text-muted-foreground">
             學校每學期發給每位同學 1000 點，用點數支持你覺得值得的計畫：社團活動、創業點子、或是一場說走就走的追夢旅程。
           </p>

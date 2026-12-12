@@ -13,7 +13,7 @@ import { fundraiserPosts, posts } from "./routes/posts";
 import { register } from "./routes/register";
 import { payuni, wallet } from "./routes/wallet";
 import type { AppEnv } from "./types";
-import { eventSink } from "./util";
+import { eventSink, logAdminAction } from "./util";
 
 export { EventSink } from "./event-sink";
 
@@ -36,13 +36,28 @@ app.post("/auth/update-user", (c) => c.json({ error: "Not found" }, 404));
 app.all("/auth/admin/:action", async (c, next) => {
   const action = c.req.param("action");
   if (action !== "ban-user" && action !== "unban-user") return c.json({ error: "Not found" }, 404);
+  const { userId, banReason } = await c.req.raw
+    .clone()
+    .json<{ userId?: string | number; banReason?: string }>()
+    .catch(() => ({ userId: undefined, banReason: undefined }));
+  const db = await c.var.db();
   if (action === "ban-user") {
-    const { userId } = await c.req.raw.clone().json<{ userId?: string | number }>().catch(() => ({ userId: undefined }));
-    const db = await c.var.db();
     const { rows } = await db.query<{ role: string }>("SELECT role FROM users WHERE id = $1", [Number(userId)]);
     if (rows[0]?.role === "admin") return c.json({ error: "不能停權平台管理員" }, 403);
   }
   await next();
+  // better-auth commits the ban in its own transaction, so it is logged right after it succeeds.
+  if (c.res.ok) {
+    const session = await c.var.auth.api.getSession({ headers: c.req.raw.headers });
+    if (session) {
+      await logAdminAction(db, Number(session.user.id), {
+        action: action === "ban-user" ? "user.ban" : "user.unban",
+        targetType: "user",
+        targetId: Number(userId),
+        detail: action === "ban-user" ? { reason: banReason ?? null } : {},
+      });
+    }
+  }
 });
 app.on(["GET", "POST"], "/auth/*", (c) => c.var.auth.handler(c.req.raw));
 

@@ -11,7 +11,7 @@ import topFundraisers from "../../../sql/analytics/top_fundraisers.sql?raw";
 import { EVENT_RETENTION_DAYS } from "../../shared/analytics";
 import { withTx } from "../db";
 import type { AppEnv } from "../types";
-import { adminOnly, eventSink, fail, idParam } from "../util";
+import { adminOnly, eventSink, fail, idParam, logAdminAction, requireUser } from "../util";
 
 const range = z.object({
   from: z.iso.date().optional(),
@@ -53,6 +53,7 @@ export const admin = new Hono<AppEnv>()
   .post("/reports/:id/resolve", zValidator("json", z.object({ action: z.enum(["dismiss", "remove"]) })), async (c) => {
     const id = idParam(c);
     const { action } = c.req.valid("json");
+    const adminId = requireUser(c).id;
     await withTx(c, async (db) => {
       const { rows } = await db.query<{ fundraiser_id: number }>(
         "UPDATE report SET status = 'R' WHERE report_id = $1 AND status = 'A' RETURNING fundraiser_id",
@@ -61,8 +62,32 @@ export const admin = new Hono<AppEnv>()
       // Two admins with the same report open: only the first resolution applies.
       const report = rows[0] ?? fail(409, "此檢舉已被處理或不存在");
       if (action === "remove") {
+        const { rows: before } = await db.query<{ status: string }>(
+          "SELECT status FROM fundraiser WHERE fundraiser_id = $1 FOR UPDATE",
+          [report.fundraiser_id],
+        );
         await db.query("UPDATE fundraiser SET status = 'D' WHERE fundraiser_id = $1", [report.fundraiser_id]);
-        await db.query("UPDATE report SET status = 'R' WHERE fundraiser_id = $1 AND status = 'A'", [report.fundraiser_id]);
+        const { rows: closed } = await db.query<{ report_id: number }>(
+          "UPDATE report SET status = 'R' WHERE fundraiser_id = $1 AND status = 'A' RETURNING report_id",
+          [report.fundraiser_id],
+        );
+        await logAdminAction(db, adminId, {
+          action: "report.remove",
+          targetType: "report",
+          targetId: id,
+          detail: {
+            fundraiser_id: report.fundraiser_id,
+            fundraiser_status: { from: before[0]?.status, to: "D" },
+            also_resolved_reports: closed.map((r) => r.report_id),
+          },
+        });
+      } else {
+        await logAdminAction(db, adminId, {
+          action: "report.dismiss",
+          targetType: "report",
+          targetId: id,
+          detail: { fundraiser_id: report.fundraiser_id },
+        });
       }
     });
     return c.json({ ok: true });
@@ -71,17 +96,24 @@ export const admin = new Hono<AppEnv>()
   .patch("/fundraisers/:id", zValidator("json", z.object({ status: z.enum(["A", "C", "D"]) })), async (c) => {
     const id = idParam(c);
     const { status } = c.req.valid("json");
-    const db = await c.var.db();
-    // Same rule as the organizer's reopen: an active fundraiser needs a deadline in the future.
-    const { rowCount } = await db.query(
-      `UPDATE fundraiser SET status = $2
-       WHERE fundraiser_id = $1 AND ($2 <> 'A' OR ends_at IS NULL OR ends_at > now())`,
-      [id, status],
-    );
-    if (!rowCount) {
-      const { rows } = await db.query("SELECT 1 FROM fundraiser WHERE fundraiser_id = $1", [id]);
-      fail(rows.length ? 422 : 404, rows.length ? "截止時間已過，需先由負責人設定新的截止時間" : "找不到募資活動");
-    }
+    const adminId = requireUser(c).id;
+    await withTx(c, async (db) => {
+      const { rows } = await db.query<{ status: string }>("SELECT status FROM fundraiser WHERE fundraiser_id = $1 FOR UPDATE", [id]);
+      const before = rows[0] ?? fail(404, "找不到募資活動");
+      // Same rule as the organizer's reopen: an active fundraiser needs a deadline in the future.
+      const { rowCount } = await db.query(
+        `UPDATE fundraiser SET status = $2
+         WHERE fundraiser_id = $1 AND ($2 <> 'A' OR ends_at IS NULL OR ends_at > now())`,
+        [id, status],
+      );
+      if (!rowCount) fail(422, "截止時間已過，需先由負責人設定新的截止時間");
+      await logAdminAction(db, adminId, {
+        action: "fundraiser.status",
+        targetType: "fundraiser",
+        targetId: id,
+        detail: { from: before.status, to: status },
+      });
+    });
     return c.json({ ok: true });
   })
 
@@ -112,6 +144,7 @@ export const admin = new Hono<AppEnv>()
     zValidator("json", z.object({ amount: z.number().int().positive().max(10_000), force: z.boolean().default(false) })),
     async (c) => {
       const { amount, force } = c.req.valid("json");
+      const adminId = requireUser(c).id;
       const granted = await withTx(c, async (db) => {
         // Serialize concurrent grant requests, then refuse an accidental second grant within 30 days.
         await db.query("SELECT pg_advisory_xact_lock(hashtext('semester_grant'))");
@@ -138,9 +171,52 @@ export const admin = new Hono<AppEnv>()
            UPDATE users u SET account_balance = u.account_balance + $1 FROM g WHERE u.id = g.user_id`,
           [amount],
         );
+        await logAdminAction(db, adminId, {
+          action: "grant",
+          targetType: "grant",
+          targetId: null,
+          detail: { amount, students: rowCount ?? 0, force },
+        });
         return rowCount ?? 0;
       });
       return c.json({ students: granted, amount });
+    },
+  )
+
+  // ---- admin operation log (sql/007_admin_log.sql), newest first ----
+  .get(
+    "/logs",
+    zValidator(
+      "query",
+      z.object({
+        // "content" groups posts and both comment kinds.
+        type: z.enum(["all", "report", "fundraiser", "user", "grant", "content"]).default("all"),
+        page: z.coerce.number().int().min(1).default(1),
+      }),
+    ),
+    async (c) => {
+      const { type, page } = c.req.valid("query");
+      const types =
+        type === "all" ? null : type === "content" ? ["post", "comment_fundraiser", "comment_post"] : [type];
+      const db = await c.var.db();
+      // The fundraiser an entry concerns: its target, or detail.fundraiser_id for reports, posts and comments.
+      const { rows } = await db.query(
+        `SELECT l.log_id, l.action, l.target_type, l.target_id, l.detail, l.created_at,
+                a.display_name AS admin_name,
+                f.fundraiser_id, f.title AS fundraiser_title,
+                t.display_name AS target_user_name,
+                COUNT(*) OVER () AS total
+         FROM admin_log l
+         JOIN users a ON a.id = l.admin_id
+         LEFT JOIN fundraiser f ON f.fundraiser_id =
+              CASE WHEN l.target_type = 'fundraiser' THEN l.target_id ELSE (l.detail->>'fundraiser_id')::int END
+         LEFT JOIN users t ON l.target_type = 'user' AND t.id = l.target_id
+         WHERE $1::text[] IS NULL OR l.target_type = ANY($1)
+         ORDER BY l.created_at DESC, l.log_id DESC
+         LIMIT 50 OFFSET $2`,
+        [types, (page - 1) * 50],
+      );
+      return c.json({ items: rows.map(({ total: _, ...r }) => r), total: Number(rows[0]?.total ?? 0), page, pageSize: 50 });
     },
   )
 

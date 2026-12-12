@@ -73,3 +73,32 @@ export function logEvent(c: Context<AppEnv>, event: BehaviorEvent) {
 export function eventSink(env: Env) {
   return env.EVENT_SINK.get(env.EVENT_SINK.idFromName("main"));
 }
+
+export interface AdminLogEntry {
+  action: string;
+  targetType: "fundraiser" | "report" | "user" | "post" | "comment_fundraiser" | "comment_post" | "grant";
+  targetId: number | null;
+  detail?: Record<string, unknown>;
+}
+
+/** Records a platform admin's write in admin_log. Pass the transaction's connection so the entry commits with the change. */
+export async function logAdminAction(db: Client, adminId: number, entry: AdminLogEntry) {
+  await db.query("INSERT INTO admin_log (admin_id, action, target_type, target_id, detail) VALUES ($1, $2, $3, $4, $5)", [
+    adminId,
+    entry.action,
+    entry.targetType,
+    entry.targetId,
+    JSON.stringify(entry.detail ?? {}),
+  ]);
+}
+
+/**
+ * True when the current user passed requireStaff only because they are a platform admin, i.e.
+ * they are not on the fundraiser's team with the needed role. Such writes are admin operations.
+ */
+export async function isAdminOverride(c: Context<AppEnv>, db: Client, fundraiserId: number, need: "admin" | "staff" = "staff") {
+  const user = requireUser(c);
+  if (user.role !== "admin") return false;
+  const role = await staffRole(db, user.id, fundraiserId);
+  return !role || (need === "admin" && role !== "admin");
+}

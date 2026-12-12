@@ -5,6 +5,7 @@ export const ADMIN_SECTIONS = [
   { value: "users", label: "使用者" },
   { value: "grants", label: "點數發放" },
   { value: "analytics", label: "數據分析" },
+  { value: "logs", label: "操作紀錄" },
 ] as const;
 
 export type AdminSection = (typeof ADMIN_SECTIONS)[number]["value"];
