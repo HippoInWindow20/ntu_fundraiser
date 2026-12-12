@@ -123,10 +123,10 @@ export function AdminLog() {
                     {ACTION_LABEL[l.action] ?? l.action}
                   </Badge>
                 </TableCell>
-                <TableCell className="max-w-56">
+                <TableCell className="min-w-48 whitespace-normal break-words">
                   <Target l={l} />
                 </TableCell>
-                <TableCell className="max-w-80 whitespace-normal text-sm">{describe(l)}</TableCell>
+                <TableCell className="min-w-56 whitespace-normal break-words">{describe(l)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
