@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Coins, HandHeart, LayoutDashboard, LogOut, Megaphone, Plus, Settings, Shield } from "lucide-react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -15,14 +15,19 @@ import { signOut } from "@/lib/auth-client";
 import { credits } from "@/lib/format";
 import { useMe } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
+import { ADMIN_SECTIONS, adminSection } from "@/pages/admin/sections";
 
 export function Layout() {
   const { me, isPending } = useMe();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { pathname } = useLocation();
-  // The create button floats over every page except the ones that are already forms.
-  const showCreateFab = !!me && pathname !== "/fundraisers/new" && !pathname.endsWith("/manage");
+  const [params] = useSearchParams();
+  // In the admin back office the header nav lists its sections instead of the site pages.
+  const inAdmin = pathname === "/admin" && me?.role === "admin";
+  const adminTab = adminSection(params.get("tab"));
+  // The create button floats over every page except the ones that are already forms, and the admin back office.
+  const showCreateFab = !!me && pathname !== "/fundraisers/new" && !pathname.endsWith("/manage") && pathname !== "/admin";
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
     cn("text-sm font-medium transition-colors hover:text-foreground", isActive ? "text-foreground" : "text-muted-foreground");
@@ -36,13 +41,28 @@ export function Layout() {
             <span>FUN</span>
           </Link>
           <nav className="hidden items-center gap-4 sm:flex">
-            <NavLink to="/" end className={navClass}>
-              探索募資
-            </NavLink>
-            {me && (
-              <NavLink to="/me/fundraisers" className={navClass}>
-                我的募資
-              </NavLink>
+            {inAdmin ? (
+              ADMIN_SECTIONS.map((s) => (
+                <Link
+                  key={s.value}
+                  to={`/admin?tab=${s.value}`}
+                  aria-current={s.value === adminTab ? "page" : undefined}
+                  className={navClass({ isActive: s.value === adminTab })}
+                >
+                  {s.label}
+                </Link>
+              ))
+            ) : (
+              <>
+                <NavLink to="/" end className={navClass}>
+                  探索募資
+                </NavLink>
+                {me && (
+                  <NavLink to="/me/fundraisers" className={navClass}>
+                    我的募資
+                  </NavLink>
+                )}
+              </>
             )}
           </nav>
           <div className="ml-auto flex items-center gap-2">

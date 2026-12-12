@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Empty, ErrorState, Loading, PageTitle, SignInRequired } from "@/components/States";
 import { Badge } from "@/components/ui/badge";
@@ -15,21 +15,27 @@ import { authClient } from "@/lib/auth-client";
 import { credits, dateTime } from "@/lib/format";
 import { useMe } from "@/lib/hooks";
 import { Analytics } from "./Analytics";
+import { ADMIN_SECTIONS, adminSection } from "./sections";
 
 export function Admin() {
   const { me, isPending } = useMe();
+  // The section lives in ?tab= so the site header, which lists the sections on wider screens, can switch it.
+  const [params, setParams] = useSearchParams();
+  const tab = adminSection(params.get("tab"));
   if (isPending) return <Loading />;
   if (!me) return <SignInRequired />;
   if (me.role !== "admin") return <ErrorState error={new Error("需要管理員權限")} />;
   return (
     <div>
       <PageTitle>管理後台</PageTitle>
-      <Tabs defaultValue="reports">
-        <TabsList variant="line" className={underlineTabsList}>
-          <TabsTrigger value="reports" className={underlineTabsTrigger}>檢舉審核</TabsTrigger>
-          <TabsTrigger value="users" className={underlineTabsTrigger}>使用者</TabsTrigger>
-          <TabsTrigger value="grants" className={underlineTabsTrigger}>點數發放</TabsTrigger>
-          <TabsTrigger value="analytics" className={underlineTabsTrigger}>數據分析</TabsTrigger>
+      <Tabs value={tab} onValueChange={(v) => setParams({ tab: v })}>
+        {/* Phones only: from sm up the header shows these sections instead. */}
+        <TabsList variant="line" className={`${underlineTabsList} sm:hidden`}>
+          {ADMIN_SECTIONS.map((s) => (
+            <TabsTrigger key={s.value} value={s.value} className={underlineTabsTrigger}>
+              {s.label}
+            </TabsTrigger>
+          ))}
         </TabsList>
         <TabsContent value="reports" className="pt-4">
           <Reports />
