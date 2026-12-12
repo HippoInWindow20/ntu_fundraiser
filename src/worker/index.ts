@@ -26,9 +26,23 @@ const NO_AUTH = ["/api/payuni/", "/api/images/"];
 app.use(dbMiddleware);
 app.use("*", async (c, next) => (NO_AUTH.some((p) => c.req.path.startsWith(p)) ? next() : authMiddleware(c, next)));
 
-// Accounts are created through /api/register only (no self-chosen password before the NTU
-// mailbox is proven), so better-auth's own sign-up endpoint is closed.
+// Accounts are created through /api/register only (it checks the student ID and the terms), so
+// better-auth's own sign-up endpoint is closed.
 app.post("/auth/sign-up/*", (c) => c.json({ error: "Not found" }, 404));
+// Of the email-otp plugin only sign-in codes are used (POST /auth/sign-in/email-otp signs in).
+// The rest would reset passwords or change the email, which is bound to the student ID.
+app.all("/auth/forget-password/email-otp", (c) => c.json({ error: "Not found" }, 404));
+app.all("/auth/email-otp/:action", async (c) => {
+  if (c.req.param("action") !== "send-verification-otp") return c.json({ error: "Not found" }, 404);
+  const { type } = await c.req.raw.clone().json<{ type?: string }>().catch(() => ({ type: undefined }));
+  if (type !== "sign-in") return c.json({ error: "Not found" }, 404);
+  const auth = c.var.auth;
+  auth.mail.failed = false;
+  const res = await auth.handler(c.req.raw);
+  // better-auth swallows mail errors and answers success; say so instead of leaving the user waiting
+  // (in better-auth's error shape, which the auth client reads).
+  return auth.mail.failed ? c.json({ message: "寄送驗證碼失敗，請稍後再試" }, 502) : res;
+});
 // Profile edits go through PATCH /api/me (validated, and student_id is never editable).
 app.post("/auth/update-user", (c) => c.json({ error: "Not found" }, 404));
 // Of the admin plugin's endpoints only banning is used; the rest (hard delete, role changes,
