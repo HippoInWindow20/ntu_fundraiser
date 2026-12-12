@@ -250,6 +250,7 @@ export function SignUp() {
     return (
       <AuthCard title="請到臺大信箱收信" description="最後一步：輸入驗證碼完成註冊" footer={<Link to="/sign-in" className="text-foreground underline">前往登入</Link>}>
         <OtpForm email={sentTo} />
+        <p className="mt-4 text-xs text-muted-foreground">若這個學號先前已註冊，輸入驗證碼後會直接登入原本的帳號，個人資料不會變更。</p>
       </AuthCard>
     );
   }
