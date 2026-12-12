@@ -8,6 +8,7 @@
 - **後端**：Cloudflare Workers + Hono（`src/worker`），登入使用 better-auth
 - **關聯式資料庫**：PostgreSQL（正式環境為 Neon，透過 Hyperdrive 連線）
 - **NoSQL 資料庫**：MongoDB（瀏覽與搜尋行為紀錄），經由 Durable Object 寫入
+- **圖片**：Cloudflare R2（募資活動圖片、大頭貼），由 Worker 的 `/api/images/:key` 提供
 - **金流**：統一金流 PAYUNi UPP（沙盒）
 
 系統設計細節請見 [`sql/README.md`](sql/README.md)（資料表與提案的差異）、[`docs/implementation-notes.md`](docs/implementation-notes.md)（十個主要功能的 SQL、交易與併行控制、NoSQL 設計）與 [`docs/benchmark.md`](docs/benchmark.md)（索引效能比較）。
@@ -33,6 +34,12 @@ docker compose exec -T mongo mongorestore --gzip --archive --drop < db/backup/mo
 npm run db:migrate -- --only 001,003,004
 npm run db:seed
 npm run mongo:seed
+```
+
+兩種方式都要再載入範例圖片（40 張封面、20 張大頭貼，約 1 分鐘）。圖片存在本機模擬的 R2（`.wrangler/state`），不在資料庫備份裡：
+
+```bash
+npm run images:seed
 ```
 
 啟動開發伺服器（Vite + 本機 Workers runtime）：
@@ -79,6 +86,7 @@ npm run dev                           # http://localhost:5173
 | `npm run mongo:seed` | 依 PostgreSQL 資料產生 MongoDB 行為紀錄 |
 | `npm run db:benchmark` | 有／無索引的查詢效能比較，輸出 `docs/benchmark.md` |
 | `npm run db:backup` | 匯出 `db/backup/`（pg_dump＋mongodump） |
+| `npm run images:seed [-- --remote]` | 把範例圖片放進 R2（預設本機），並把資料庫中仍是外部網址的圖片改指向它們 |
 | `npm run race` | 併行贊助測試 |
 | `npm run payuni:sim` | PAYUNi 回呼模擬測試 |
 
@@ -95,12 +103,18 @@ npm run dev                           # http://localhost:5173
    ```bash
    mongorestore --uri "$ATLAS_URI" --gzip --archive=db/backup/mongo.archive.gz --drop
    ```
-3. **Hyperdrive**：
+3. **R2**：建立圖片 bucket（名稱需與 `wrangler.toml` 的 `[[r2_buckets]]` 一致），放入範例圖片：
+   ```bash
+   npx wrangler r2 bucket create ntu-fundraiser-images
+   npm run images:seed -- --remote
+   ```
+   `images:seed` 也會改寫 `DATABASE_URL` 指向的資料庫，但 `db/backup/ntufun.dump` 已經是改寫後的網址，重跑也不會有影響。bucket 不需要公開，圖片一律經由 Worker 提供。
+4. **Hyperdrive**：
    ```bash
    npx wrangler hyperdrive create ntufun-db --connection-string="$NEON_DIRECT_URL"
    ```
    把輸出的 id 填入 `wrangler.toml` 的 `[[hyperdrive]]` 區塊 `id`。
-4. **Secrets**：
+5. **Secrets**：
    ```bash
    npx wrangler secret put MONGODB_URI          # Atlas 連線字串（含資料庫名稱 /ntufun）
    npx wrangler secret put BETTER_AUTH_SECRET   # 隨機長字串，例如 openssl rand -base64 32
@@ -112,13 +126,14 @@ npm run dev                           # http://localhost:5173
    npx wrangler secret put GMAIL_APP_PASSWORD   # 該帳號的應用程式密碼（需先開啟兩步驟驗證）
    ```
    應用程式密碼在 Google 帳戶 →「安全性」→「兩步驟驗證」開啟後 →「應用程式密碼」產生（16 碼）。未設定時不會寄信，連結只會寫在 Worker log，新使用者將無法完成註冊。寄件人顯示名稱可用 `[vars]` 的 `MAIL_FROM_NAME` 調整（預設「NTU FUN」）；Gmail 一般帳號每天約可寄 500 封。
-5. **部署**：`npm run build && npx wrangler deploy`
-6. **PAYUNi 沙盒**：NotifyURL／ReturnURL 由系統依部署網址自動帶入（`/api/payuni/notify`、`/api/payuni/return`），在沙盒後台確認商店代號與金鑰一致即可測試信用卡儲值。正式環境請把 `wrangler.toml` 的 `PAYUNI_API_URL` 改為 `https://api.payuni.com.tw/api/upp`。
+6. **部署**：`npm run build && npx wrangler deploy`
+7. **PAYUNi 沙盒**：NotifyURL／ReturnURL 由系統依部署網址自動帶入（`/api/payuni/notify`、`/api/payuni/return`），在沙盒後台確認商店代號與金鑰一致即可測試信用卡儲值。正式環境請把 `wrangler.toml` 的 `PAYUNI_API_URL` 改為 `https://api.payuni.com.tw/api/upp`。
 
 ### 免費方案注意事項
 
 - Workers 免費方案每個請求的 CPU 時間上限為 10 ms。密碼雜湊改用 WebCrypto 原生的 PBKDF2（50,000 次，本機約 5 ms），避免 better-auth 預設 scrypt 超時；若正式環境偶爾出現 CPU 超時，可降低 `src/shared/password.ts` 的 `PBKDF2_ITERATIONS`（既有雜湊仍可驗證）或改用付費方案。
-- 資料量配合免費額度：PostgreSQL 約 160 MB（Neon 0.5 GB），MongoDB 約 200 MB（Atlas M0 512 MB）。
+- 資料量配合免費額度：PostgreSQL 約 160 MB（Neon 0.5 GB），MongoDB 約 200 MB（Atlas M0 512 MB），R2 範例圖片約 2 MB（免費 10 GB）。上傳的圖片會先在瀏覽器縮小並轉成 WebP（封面最長邊 1600 px、大頭貼 256 px），API 只接受 2 MB 以下的 JPEG／PNG／WebP。
+- 使用者換掉或移除的圖片不會從 R2 刪除。
 
 ## 專案結構
 
