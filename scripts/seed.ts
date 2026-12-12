@@ -19,7 +19,6 @@ import { finished } from "node:stream/promises";
 import path from "node:path";
 import pg from "pg";
 import { from as copyFrom } from "pg-copy-streams";
-import { hashPassword } from "../src/shared/password.ts";
 import { DATABASE_URL } from "./env.ts";
 import {
   COMMENTS, COMPETITIONS, DEPARTMENTS, FILL, POST_BODIES, POST_TITLES, REPLIES, REPORT_REASONS, TEMPLATES,
@@ -37,7 +36,6 @@ const HOUR = 3_600_000;
 // Reference "now": start of today, Asia/Taipei.
 const NOW = Math.floor((Date.now() + 8 * HOUR) / DAY) * DAY - 8 * HOUR;
 const LAUNCH = Date.parse("2021-09-15T00:00:00+08:00");
-const DEMO_PASSWORD = "password123";
 
 // ---------------------------------------------------------------------------
 // Deterministic randomness
@@ -511,7 +509,6 @@ if (!exists.rows[0].t) {
 const INDEX_MIGRATIONS = ["002_indexes.sql", "006_donation_created_brin.sql"];
 const indexSql = INDEX_MIGRATIONS.map((f) => readFileSync(path.resolve(import.meta.dirname, "../sql", f), "utf8")).join("\n");
 const secondaryIndexes = [...indexSql.matchAll(/CREATE INDEX IF NOT EXISTS (\w+)/g)].map((m) => m[1]!);
-const passwordHash = await hashPassword(DEMO_PASSWORD);
 
 console.log("loading…");
 await client.query("BEGIN");
@@ -524,8 +521,6 @@ await client.query("DELETE FROM schema_migrations WHERE name = ANY($1)", [INDEX_
 await copy(client, "users",
   ["id", "student_id", "fname", "lname", "display_name", "email", "email_verified", "tel_no", "pfp_url", "account_balance", "role", "status", "created_at", "updated_at"],
   users.map((u) => [u.id, u.studentId, u.fname, u.lname, u.displayName.slice(0, 50), u.email, true, u.tel, u.pfp, u.balance, u.role, "A", iso(u.createdAt), iso(u.createdAt)]));
-await copy(client, "account", ["user_id", "account_id", "provider_id", "password", "created_at", "updated_at"],
-  users.map((u) => [u.id, String(u.id), "credential", passwordHash, iso(u.createdAt), iso(u.createdAt)]));
 await copy(client, "fundraiser", ["fundraiser_id", "title", "description", "created_by", "created_at", "ends_at", "amount_raised", "status"],
   fundraisers.map((f) => [f.id, f.title, f.description, f.createdBy, iso(f.createdAt), iso(f.endsAt), f.raised, f.status]));
 await copy(client, "fundraiser_image", ["fundraiser_id", "seq_no", "url"],
@@ -586,7 +581,7 @@ await client.query(readFileSync(path.resolve(import.meta.dirname, "../sql/rollup
 await client.query("ANALYZE");
 await client.end();
 
-console.log(`\ndone. Demo accounts (password: ${DEMO_PASSWORD}):
+console.log(`\ndone. Demo accounts (sign in with the 6-digit code, printed in the Worker log when Gmail is not configured):
   admin@ntufun.tw        platform admin
   organizer@ntu.edu.tw   runs ${fundraisers.filter((f) => f.staff.some((s) => s.userId === demoOrganizer.id)).length} fundraisers
   supporter@ntu.edu.tw   balance ${demoSupporter.balance}

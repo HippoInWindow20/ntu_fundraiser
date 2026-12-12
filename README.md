@@ -5,7 +5,7 @@
 每位臺大學生每學期會獲得 1000 點，可以用點數支持同學的夢想：社團成發、創業點子、公益服務隊、一場追夢旅程。發起人可以設定里程碑與支持者等級、發布進度動態、邀請團隊成員；支持者可以贊助、留言、檢舉不當活動；平台管理員負責審核檢舉、發放學期點數，並透過數據分析掌握平台營運狀況。
 
 - **前端**：React + Tailwind CSS + shadcn/ui（`src/web`）
-- **後端**：Cloudflare Workers + Hono（`src/worker`），登入使用 better-auth
+- **後端**：Cloudflare Workers + Hono（`src/worker`），登入使用 better-auth（臺大信箱驗證碼或通行金鑰，無密碼）
 - **關聯式資料庫**：PostgreSQL（正式環境為 Neon，透過 Hyperdrive 連線）
 - **NoSQL 資料庫**：MongoDB（瀏覽與搜尋行為紀錄），經由 Durable Object 寫入
 - **圖片**：Cloudflare R2（募資活動圖片、大頭貼），由 Worker 的 `/api/images/:key` 提供
@@ -50,7 +50,7 @@ npm run dev                           # http://localhost:5173
 
 ### 示範帳號
 
-所有帳號的密碼都是 `password123`。
+沒有密碼：在登入頁輸入 Email（或學號）並按「寄送驗證碼」，再輸入 6 位數驗證碼即可。本機開發時不會真的寄信，驗證碼會印在 `npm run dev` 的終端機（`[email] supporter@ntu.edu.tw · NTU FUN 驗證碼 123456`）。登入後可在「帳號設定」新增通行金鑰，之後不必收信就能登入。
 
 | 帳號 | 身分 |
 |---|---|
@@ -59,7 +59,7 @@ npm run dev                           # http://localhost:5173
 | `supporter@ntu.edu.tw` | 一般學生，有剩餘點數可以贊助 |
 | `<學號>@ntu.edu.tw` | 其餘七萬名模擬學生（110-1 起入學或在學），例如 `b15408001@ntu.edu.tw` |
 
-註冊時只需填學號與基本資料，不用設定密碼：系統會把「設定密碼」連結寄到「學號@ntu.edu.tw」，點連結設定密碼即完成註冊（同時證明你擁有該臺大信箱），之後才能登入並領取學期點數。「忘記密碼」也走同一個流程。本機開發時不會真的寄信，連結會印在 `npm run dev` 的終端機（`[email] b13705017@ntu.edu.tw · NTU FUN 設定密碼: http://...`），複製到瀏覽器打開即可。
+註冊時只需填學號與基本資料：系統會把 6 位數驗證碼寄到「學號@ntu.edu.tw」，輸入驗證碼即完成註冊並登入（同時證明你擁有該臺大信箱），之後才能領取學期點數。驗證碼 5 分鐘內有效，最多輸入錯誤 3 次。
 
 ## 示範流程
 
@@ -122,16 +122,16 @@ npm run dev                           # http://localhost:5173
    npx wrangler secret put PAYUNI_MER_ID
    npx wrangler secret put PAYUNI_HASH_KEY
    npx wrangler secret put PAYUNI_HASH_IV
-   npx wrangler secret put GMAIL_USER           # 寄送設定密碼信的 Gmail 帳號，例如 ntufun.noreply@gmail.com
+   npx wrangler secret put GMAIL_USER           # 寄送驗證碼的 Gmail 帳號，例如 ntufun.noreply@gmail.com
    npx wrangler secret put GMAIL_APP_PASSWORD   # 該帳號的應用程式密碼（需先開啟兩步驟驗證）
    ```
-   應用程式密碼在 Google 帳戶 →「安全性」→「兩步驟驗證」開啟後 →「應用程式密碼」產生（16 碼）。未設定時不會寄信，連結只會寫在 Worker log，新使用者將無法完成註冊。寄件人顯示名稱可用 `[vars]` 的 `MAIL_FROM_NAME` 調整（預設「NTU FUN」）；Gmail 一般帳號每天約可寄 500 封。
+   應用程式密碼在 Google 帳戶 →「安全性」→「兩步驟驗證」開啟後 →「應用程式密碼」產生（16 碼）。未設定時不會寄信，驗證碼只會寫在 Worker log，使用者將無法登入或完成註冊。寄件人顯示名稱可用 `[vars]` 的 `MAIL_FROM_NAME` 調整（預設「NTU FUN」）；Gmail 一般帳號每天約可寄 500 封。
 6. **部署**：`npm run build && npx wrangler deploy`
 7. **PAYUNi 沙盒**：NotifyURL／ReturnURL 由系統依部署網址自動帶入（`/api/payuni/notify`、`/api/payuni/return`），在沙盒後台確認商店代號與金鑰一致即可測試信用卡儲值。正式環境請把 `wrangler.toml` 的 `PAYUNI_API_URL` 改為 `https://api.payuni.com.tw/api/upp`。
 
 ### 免費方案注意事項
 
-- Workers 免費方案每個請求的 CPU 時間上限為 10 ms。密碼雜湊改用 WebCrypto 原生的 PBKDF2（50,000 次，本機約 5 ms），避免 better-auth 預設 scrypt 超時；若正式環境偶爾出現 CPU 超時，可降低 `src/shared/password.ts` 的 `PBKDF2_ITERATIONS`（既有雜湊仍可驗證）或改用付費方案。
+- Workers 免費方案每個請求的 CPU 時間上限為 10 ms，因此不使用密碼（better-auth 預設的 scrypt 雜湊會超時）：登入改用寄到臺大信箱的驗證碼或通行金鑰，兩者都只需要 WebCrypto 原生運算。每次登入都要寄信，Gmail 每天約 500 封的上限也是登入次數的上限；鼓勵使用者新增通行金鑰可以減少寄信量。
 - 資料量配合免費額度：PostgreSQL 約 571 MB（310 萬筆贊助；Neon 每個專案 1 GB），MongoDB 約 330 MB（原始事件保留 180 天，由 TTL 索引自動刪除；Atlas M0 512 MB），R2 範例圖片約 2 MB（免費 10 GB）。上傳的圖片會先在瀏覽器縮小並轉成 WebP（封面最長邊 1600 px、大頭貼 256 px），API 只接受 2 MB 以下的 JPEG／PNG／WebP。
 - 使用者換掉或移除的圖片不會從 R2 刪除。
 
@@ -140,7 +140,7 @@ npm run dev                           # http://localhost:5173
 ```
 src/web/        React 前端（pages/、components/、lib/）
 src/worker/     Hono API（routes/）、better-auth、Durable Object（event-sink.ts）、PAYUNi
-src/shared/     前後端與腳本共用（密碼雜湊、PAYUNi 加解密、學號格式）
+src/shared/     前後端與腳本共用（PAYUNi 加解密、學號格式）
 sql/            schema、索引、分析查詢
 scripts/        migration、資料產生、備份、效能與併行測試
 db/backup/      資料庫備份
