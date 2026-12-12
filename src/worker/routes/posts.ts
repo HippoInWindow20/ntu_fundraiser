@@ -23,7 +23,7 @@ type CommentKind = keyof typeof COMMENT;
 const commentSelect = (kind: CommentKind) => `
   SELECT c.comment_id, c.user_id, c.title,
          CASE WHEN c.status = 'A' THEN c.content ELSE NULL END AS content,
-         c.created_at, c.reply_to, c.status, c.last_modified_at, u.display_name
+         c.created_at, c.reply_to, c.status, c.last_modified_at, u.display_name, u.pfp_url
   FROM ${COMMENT[kind].table} c JOIN users u ON u.id = c.user_id
   WHERE c.${COMMENT[kind].parent} = $1
   ORDER BY c.created_at`;

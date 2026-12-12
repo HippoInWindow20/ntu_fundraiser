@@ -79,6 +79,7 @@ export interface Comment {
   status: "A" | "D";
   last_modified_at: string;
   display_name: string;
+  pfp_url: string | null;
 }
 
 export interface Me {
