@@ -306,10 +306,215 @@
 
     On login, the user gains access to fundraiser management features.
 
+    To start a fundraiser, the user clicks on their profile picture, and clicks on the "Start a fundraiser" option.
+    The user will be presented with a form consisting of four sections.
+    The basic information section contains the title, the organizing team or person, the description,
+    the tags, and the end date.
+    At least one tag is required, so that the fundraiser can be found by filtering.
+    The images section allows the user to upload up to 20 images.
+    Images are resized and compressed in the browser before uploading.
+    The first image is used as the front cover,
+    and any other image can be set as the cover by clicking on the star icon on it.
+    The milestones section and the supporter tiers section are lists of entries,
+    each with a name, a description, and an amount.
+    Milestones are given a goal for the total amount raised,
+    while tiers are given a threshold for the total amount donated by a single supporter.
+    Clicking on submit creates the fundraiser,
+    and the user becomes its organizer.
+
+    To manage existing fundraisers, the user clicks on their profile picture, and clicks on the "My fundraisers" option.
+    This page lists every fundraiser the user organizes or helps manage,
+    along with the user's role, the amount raised, and the remaining time.
+    Clicking on the "Manage" button of a fundraiser brings the user to its management page.
+    The management page can also be reached from the "Manage" button on the fundraiser page,
+    which is only shown to the fundraiser's staff.
+
+    The management page contains four tabs: basic information, posts, team members, and supporters.
+    \begin{description}
+        \item[Basic information]
+        This tab presents the same form as starting a fundraiser,
+        filled in with the current content.
+        Clicking on "Save changes" applies the modifications.
+        Milestones are re-evaluated against the amount raised on saving.
+        \item[Posts]
+        Staff may publish a new post with a title and content,
+        or edit and delete existing posts.
+        If another staff member has modified the same post in the meantime,
+        the user is notified, and the latest version is loaded while keeping the user's draft.
+        \item[Team members]
+        Organizers may add a user as staff by entering their email or student ID,
+        change the role of a member, or remove a member.
+        A fundraiser must have at least one organizer at all times,
+        so the last organizer cannot be demoted or removed.
+        \item[Supporters]
+        This tab lists all supporters of the fundraiser,
+        along with their total donation, number of donations, the supporter tier they have reached,
+        and the time of their latest donation.
+        The contact information of the supporters is displayed for delivering tier rewards.
+    \end{description}
+
+    Fundraiser staff may be assigned one of two roles.
+    Organizers have access to all tabs.
+    Collaborators may publish posts and view the team members and supporters,
+    but may not modify the fundraiser information or the team.
+
+    At the top right of the management page, organizers may end the fundraiser early via the "End fundraiser" button.
+    An ended fundraiser no longer accepts donations.
+    It can be reopened via the "Reopen" button,
+    as long as its end date has not passed.
+
 
     \subsection{Client-server architecture}
 
+    The system follows a client-server architecture,
+    as shown in Figure~\ref{fig:architecture}.
+    All users, including administrators, use the same website as the client;
+    the functions available to a user depend on their role.
+
+    \begin{figure}[htbp]
+        \centering
+        \begin{tikzpicture}[
+            box/.style={draw, rounded corners, align=center, minimum height=1.2cm, text width=3.2cm, font=\small},
+            arrow/.style={->, thick},
+            lbl/.style={font=\footnotesize, midway, fill=white}
+        ]
+            \node[box] (browser) at (0, 0) {Browser\\(React website)};
+            \node[box] (worker) at (5.5, 0) {Cloudflare Worker\\(API server)};
+            \node[box] (pg) at (11, 1.6) {PostgreSQL\\(Neon)};
+            \node[box] (do) at (5.5, -2.6) {Durable Object\\(event batching)};
+            \node[box] (mongo) at (11, -2.6) {MongoDB\\(Atlas)};
+            \node[box] (r2) at (11, -0.5) {Image storage\\(Cloudflare R2)};
+            \node[box] (payuni) at (0, -2.6) {PayUNi\\(payment gateway)};
+
+            \draw[arrow] (browser) -- node[lbl] {HTTPS, JSON} (worker);
+            \draw[arrow] (worker) -- node[lbl] {Hyperdrive} (pg);
+            \draw[arrow] (worker) -- (r2);
+            \draw[arrow] (worker) -- node[lbl] {events} (do);
+            \draw[arrow] (do) -- (mongo);
+            \draw[arrow] (payuni) -- node[lbl] {callbacks} (worker);
+        \end{tikzpicture}
+        \caption{Client-server architecture of the system.}
+        \label{fig:architecture}
+    \end{figure}
+
+    \subsubsection{Client}
+
+    The client is a single-page web application built with React.
+    It is compiled into static files, and runs entirely in the user's browser.
+    The client does not hold any data of its own;
+    every page fetches the data it needs from the server's API in JSON format,
+    and sends the user's actions back to the API.
+    Some pages are refreshed periodically.
+    For example, the fundraiser page fetches the latest donations every five seconds,
+    so that supporters viewing the same fundraiser see each other's donations.
+
+    \subsubsection{Server}
+
+    The server is a Cloudflare Worker,
+    a serverless program that runs in Cloudflare's data centers close to the user.
+    The same Worker serves the static files of the client and the API under \code{/api}.
+    For each request, the server authenticates the user from the session cookie,
+    checks the user's permissions, validates the input,
+    and then runs the corresponding queries against the databases.
+    Users sign in without passwords:
+    a 6-digit code is sent to the user's NTU mailbox,
+    or a passkey registered on the user's device can be used.
+    The server also runs a scheduled job every night,
+    which closes fundraisers past their end date and updates the summary tables.
+
+    \subsubsection{Databases and external services}
+
+    The relational database is PostgreSQL, hosted on Neon.
+    It stores all the entities described in the previous sections,
+    and every operation involving credits.
+    The server connects to it through Cloudflare Hyperdrive,
+    which keeps a pool of database connections,
+    since a serverless program cannot keep connections open between requests.
+
+    The NoSQL database is MongoDB, hosted on MongoDB Atlas.
+    It stores the users' browsing behavior, described in the next section.
+
+    Uploaded images are stored in Cloudflare R2, an object storage service.
+    The database stores only the image's address,
+    and images are served to the client through the server.
+
+    Credit top-ups are processed by PayUNi, a payment gateway.
+    The server creates an encrypted order and redirects the user to PayUNi's payment page.
+    After the payment, PayUNi notifies the server of the result,
+    and the server credits the user's account.
+
     \subsection{NoSQL database}
+
+    Besides the relational database, the system uses MongoDB, a document database,
+    to record how users browse the platform.
+    Two kinds of events are recorded:
+    every visit to a fundraiser page, and every search on the home page.
+    This data differs from the rest of the system in several ways.
+    It is generated in large volume, as every page view produces a record.
+    Records are only ever added, and are never modified.
+    The data is not part of any transaction,
+    and it is only read in aggregate for analysis.
+    The fields recorded also vary, such as search filters and where the visitor came from.
+    Storing it in the relational database would enlarge the tables and backups that the core functions depend on,
+    so we store it in a separate document database instead.
+
+    \subsubsection{Collections}
+
+    The data is stored in three collections.
+    \code{view\_events} stores one document per visit to a fundraiser page,
+    \code{search\_events} stores one document per search,
+    and \code{daily\_stats} stores the traffic of each day,
+    summarized from the other two collections.
+
+    \begin{lstlisting}[autogobble, breaklines=true]
+        // view_events
+        { fundraiser_id: 85, user_id: 1234,          // null for guests
+          session_id: "...", src: "search",          // "home", "direct", "search" or null
+          q: "guitar",                               // the search keyword, if any
+          ua: "Mozilla/5.0 ...", ts: ISODate("2026-11-27T08:15:00Z") }
+
+        // search_events
+        { q: "guitar", filters: { status: "active", sort: "popular" },
+          result_count: 7, user_id: 1234, session_id: "...",
+          ts: ISODate("2026-11-27T08:14:52Z") }
+
+        // daily_stats
+        { day: "2026-11-27", views: 6512, unique_viewers: 6100, fundraisers_viewed: 310,
+          searches: 380, zero_result_searches: 41 }
+    \end{lstlisting}
+
+    Documents of the same collection do not need to share the same fields.
+    For example, the \code{filters} of a search only contain the filters the user actually applied.
+    The fields \code{user\_id} and \code{fundraiser\_id} refer to rows in PostgreSQL,
+    so that the two databases can be combined in analyses.
+
+    \subsubsection{Recording events}
+
+    Events are recorded after the response has been sent to the user,
+    so recording never slows down the user's request.
+    Opening a connection to MongoDB for every request would cost more than the request itself.
+    Instead, events are sent to a Cloudflare Durable Object,
+    a single long-lived instance that keeps one connection to MongoDB open.
+    It collects events and writes them in batches,
+    when 50 events have been collected or two seconds have passed.
+    Pending events are kept in the Durable Object's own storage until MongoDB accepts them,
+    and each event carries a unique identifier,
+    so that an event is neither lost nor counted twice if a write fails and is retried.
+
+    \subsubsection{Analysis and retention}
+
+    The events are analyzed with MongoDB's aggregation pipeline,
+    and the results are shown on the administrator dashboard,
+    such as the view-to-donation funnel and the searches that find no results
+    (Q9 and Q10 in Section~\ref{sec:queries}).
+    Every night, the scheduled job summarizes the events of each day into \code{daily\_stats}.
+
+    The raw events are only needed for recent analyses, while their volume keeps growing.
+    MongoDB's TTL (time-to-live) indexes on \code{ts} automatically delete events older than 180 days.
+    The daily summaries are kept permanently,
+    so the traffic of every past day remains available.
+    This keeps the database at around 300~MB,
+    within the 512~MB free tier of MongoDB Atlas.
 
 
 
