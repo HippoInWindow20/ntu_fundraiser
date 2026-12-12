@@ -79,7 +79,7 @@ export function FundraiserPage() {
               {ended && <Badge variant="secondary">已結束</Badge>}
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              由 <span className="font-medium text-foreground">{f.created_by}</span> 發起 · {date(f.created_at)}
+              由 <span className="font-medium text-foreground">{f.created_by}</span> 於 {date(f.created_at)} 發起
             </p>
             {f.tags.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
