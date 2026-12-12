@@ -3,14 +3,15 @@
 // from the same user, most viewers never donate, and search result counts are computed against
 // the real fundraiser titles.
 //
-// Usage: npm run mongo:seed [-- --days 120]   (run after db:seed)
+// Usage: npm run mongo:seed [-- --days 180]   (run after db:seed; raw events are kept 180 days)
 import { MongoClient } from "mongodb";
 import pg from "pg";
+import { EVENT_RETENTION_DAYS } from "../src/shared/analytics.ts";
 import { CLUBS, COMPETITIONS, FILL, ZERO_RESULT_QUERIES } from "./seed-content.ts";
 import { DATABASE_URL, MONGODB_URI } from "./env.ts";
 
 const args = process.argv.slice(2);
-const DAYS = Number(args[args.indexOf("--days") + 1]) || 120;
+const DAYS = Math.min(Number(args[args.indexOf("--days") + 1]) || EVENT_RETENTION_DAYS, EVENT_RETENTION_DAYS);
 const DAY = 86_400_000;
 const NOW = Date.now();
 const SINCE = NOW - DAYS * DAY;
@@ -108,8 +109,9 @@ await insert("view_events", views.sort((a, b) => a.ts.getTime() - b.ts.getTime()
 await insert("search_events", searches.sort((a, b) => a.ts.getTime() - b.ts.getTime()));
 await Promise.all([
   m.collection("view_events").createIndex({ fundraiser_id: 1, ts: -1 }),
-  m.collection("view_events").createIndex({ ts: -1 }),
-  m.collection("search_events").createIndex({ ts: -1 }),
+  // Same TTL indexes as the Worker's EventSink.
+  m.collection("view_events").createIndex({ ts: 1 }, { expireAfterSeconds: EVENT_RETENTION_DAYS * 86_400 }),
+  m.collection("search_events").createIndex({ ts: 1 }, { expireAfterSeconds: EVENT_RETENTION_DAYS * 86_400 }),
   m.collection("daily_stats").createIndex({ day: 1 }, { unique: true }),
 ]);
 const dayOf = { $dateToString: { format: "%Y-%m-%d", date: "$ts", timezone: "Asia/Taipei" } };
