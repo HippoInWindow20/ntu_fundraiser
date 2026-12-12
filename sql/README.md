@@ -1,20 +1,3 @@
-# Overview
-
-# Mock Payment
-
-This system uses PAYUNi sandbox APIs. You may use the following card numbers to test it:
-
-| Card number | Brand | Result |
-|---|---|---|
-| `4147631000000001` | Visa | payment succeeds |
-| `3560511000000001` | JCB | payment succeeds |
-| `4147631000000002` | Visa | payment fails (simulated 3D Secure mismatch, authorisation cancelled) |
-| `3560511000000002` | JCB | payment fails (simulated 3D Secure mismatch, authorisation cancelled) |
-
-Any future expiry date (e.g. `12/28`) and any 3-digit CVC (e.g. `123`) are accepted. These cards only
-work in the sandbox (`sandbox-api.payuni.com.tw`). No real money is charged. A failed payment leaves the
-top-up in status `F`, and a successful one credits the points once PayUNi's notify/return arrives.
-
 # Schema notes
 
 `001_schema.sql` implements the relational schema from the proposal (Figure 2 and Appendix 1).
