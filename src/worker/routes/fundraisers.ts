@@ -310,6 +310,24 @@ export const fundraisers = new Hono<AppEnv>()
     },
   )
 
+  // Changes an existing member's role (e.g. promote a 協作者 to 負責人).
+  .patch("/:id/staff/:userId", zValidator("json", z.object({ role: z.enum(["admin", "staff"]) })), async (c) => {
+    const id = idParam(c);
+    const userId = idParam(c, "userId");
+    const { role } = c.req.valid("json");
+    await withTx(c, async (db) => {
+      await lockFundraiser(db, id);
+      await requireStaff(c, id, "admin"); // under the lock, like adding and removing members
+      const { rowCount } = await db.query(
+        "UPDATE fundraiser_staff SET role = $3 WHERE fundraiser_id = $1 AND user_id = $2",
+        [id, userId, role],
+      );
+      if (!rowCount) fail(404, "此使用者不是團隊成員");
+      await requireAnAdmin(db, id); // e.g. the only admin demoting themselves
+    });
+    return c.json({ ok: true });
+  })
+
   .delete("/:id/staff/:userId", async (c) => {
     const id = idParam(c);
     const userId = idParam(c, "userId");
@@ -405,7 +423,7 @@ export const fundraisers = new Hono<AppEnv>()
     return c.json(result, 201);
   })
 
-  // ---- report (supporters only, per the proposal) ----
+  // ---- report: any signed-in user except the fundraiser's own team; no donation needed ----
   .post(
     "/:id/reports",
     zValidator("json", z.object({ title: z.string().trim().min(1).max(100), content: z.string().trim().max(1000).optional() })),
@@ -415,7 +433,8 @@ export const fundraisers = new Hono<AppEnv>()
       const { title, content } = c.req.valid("json");
       const db = await c.var.db();
       await requireVisibleFundraiser(c, id);
-      await requireSupporterOrStaff(db, user.id, id);
+      // The creator is the fundraiser's first admin, and staff rows carry no order, so the whole team is excluded.
+      if (await staffRole(db, user.id, id)) fail(403, "不能檢舉自己的募資活動");
       await db.query("INSERT INTO report (user_id, fundraiser_id, title, content) VALUES ($1, $2, $3, $4)", [
         user.id,
         id,
@@ -449,12 +468,12 @@ async function requireAnAdmin(db: Client, fundraiserId: number) {
   if (!rows.length) fail(409, "募資活動至少需要一位負責人");
 }
 
-/** Commenting and reporting are for supporters (anyone who donated) and the fundraiser's staff. */
+/** Commenting is for supporters (anyone who donated) and the fundraiser's staff. */
 export async function requireSupporterOrStaff(db: Client, userId: number, fundraiserId: number) {
   if (await staffRole(db, userId, fundraiserId)) return;
   const { rows } = await db.query(
     "SELECT 1 FROM donation WHERE user_id = $1 AND fundraiser_id = $2 AND status = 'S' LIMIT 1",
     [userId, fundraiserId],
   );
-  if (!rows.length) fail(403, "支持此募資活動後才能留言或檢舉");
+  if (!rows.length) fail(403, "支持此募資活動後才能留言");
 }

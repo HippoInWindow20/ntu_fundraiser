@@ -144,8 +144,8 @@ export function FundraiserPage() {
               )}
             </CardContent>
           </Card>
-          {/* The fundraiser's own staff don't report it. Only supporters may (server rule). */}
-          {!f.me?.role && <ReportButton fundraiserId={f.fundraiser_id} signedIn={!!me} isSupporter={isSupporter} />}
+          {/* Any signed-in user may report, except the fundraiser's own team (server rule). */}
+          {!f.me?.role && <ReportButton fundraiserId={f.fundraiser_id} signedIn={!!me} />}
         </div>
       </div>
 
@@ -322,21 +322,14 @@ function DonateDialog({ fundraiser, balance, disabled }: { fundraiser: Fundraise
 const reportButtonClass =
   "h-12 w-full rounded-xl border-2 bg-background text-base text-destructive shadow-none hover:bg-destructive/5 hover:text-destructive dark:bg-background dark:hover:bg-destructive/10";
 
-/** Outlined red button beneath the status card. Opens the report form for supporters, explains the rule to others. */
-function ReportButton({ fundraiserId, signedIn, isSupporter }: { fundraiserId: number; signedIn: boolean; isSupporter: boolean }) {
-  if (isSupporter) return <ReportDialog fundraiserId={fundraiserId} />;
-  if (!signedIn) {
-    return (
-      <Button asChild variant="outline" className={reportButtonClass}>
-        <Link to="/sign-in">
-          <Flag /> 檢舉
-        </Link>
-      </Button>
-    );
-  }
+/** Outlined red button beneath the status card: the report form when signed in, otherwise a link to sign in. */
+function ReportButton({ fundraiserId, signedIn }: { fundraiserId: number; signedIn: boolean }) {
+  if (signedIn) return <ReportDialog fundraiserId={fundraiserId} />;
   return (
-    <Button variant="outline" className={reportButtonClass} onClick={() => toast("支持此募資活動後才能檢舉")}>
-      <Flag /> 檢舉
+    <Button asChild variant="outline" className={reportButtonClass}>
+      <Link to="/sign-in">
+        <Flag /> 檢舉
+      </Link>
     </Button>
   );
 }

@@ -208,6 +208,7 @@ function PostManager({ fundraiserId }: { fundraiserId: number }) {
 
 function StaffManager({ f, canEdit }: { f: FundraiserDetail; canEdit: boolean }) {
   const qc = useQueryClient();
+  const { me } = useMe();
   const [identifier, setIdentifier] = useState("");
   const [role, setRole] = useState<"staff" | "admin">("staff");
   const refresh = () => qc.invalidateQueries({ queryKey: ["fundraiser", String(f.fundraiser_id)] });
@@ -220,6 +221,17 @@ function StaffManager({ f, canEdit }: { f: FundraiserDetail; canEdit: boolean })
     },
   });
   const remove = useMutation({ mutationFn: (userId: number) => del(`/fundraisers/${f.fundraiser_id}/staff/${userId}`), onSuccess: refresh });
+  // A fundraiser always keeps at least one 負責人 (the server enforces it too), so the last one can't be demoted or removed.
+  const adminCount = f.staff.filter((s) => s.role === "admin").length;
+  const isLastAdmin = (s: FundraiserDetail["staff"][number]) => s.role === "admin" && adminCount <= 1;
+  const changeRole = useMutation({
+    mutationFn: ({ userId, role }: { userId: number; role: "admin" | "staff" }) =>
+      patch(`/fundraisers/${f.fundraiser_id}/staff/${userId}`, { role }),
+    onSuccess: () => {
+      toast.success("已更新角色");
+      refresh();
+    },
+  });
   return (
     <div className="space-y-4">
       {canEdit && (
@@ -271,11 +283,40 @@ function StaffManager({ f, canEdit }: { f: FundraiserDetail; canEdit: boolean })
               <TableCell>{s.display_name}</TableCell>
               <TableCell className="font-mono text-xs">{s.student_id ?? "—"}</TableCell>
               <TableCell>
-                <Badge variant={s.role === "admin" ? "default" : "secondary"}>{s.role === "admin" ? "負責人" : "協作者"}</Badge>
+                {canEdit ? (
+                  <Select
+                    value={s.role}
+                    disabled={changeRole.isPending}
+                    onValueChange={(v) => {
+                      const role = v as "admin" | "staff";
+                      // Demoting yourself takes away your access to this page's admin tools.
+                      if (s.user_id === me?.id && role === "staff" && !confirm("將自己改為協作者？之後將無法編輯內容與成員。")) return;
+                      changeRole.mutate({ userId: s.user_id, role });
+                    }}
+                  >
+                    <SelectTrigger size="sm" className="w-28" aria-label={`${s.display_name} 的角色`}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="staff" disabled={isLastAdmin(s)}>
+                        協作者{isLastAdmin(s) && "（需至少一位負責人）"}
+                      </SelectItem>
+                      <SelectItem value="admin">負責人</SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Badge variant={s.role === "admin" ? "default" : "secondary"}>{s.role === "admin" ? "負責人" : "協作者"}</Badge>
+                )}
               </TableCell>
               {canEdit && (
                 <TableCell className="text-right">
-                  <Button variant="ghost" size="sm" onClick={() => confirm(`將 ${s.display_name} 移出團隊？`) && remove.mutate(s.user_id)}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isLastAdmin(s) || remove.isPending}
+                    title={isLastAdmin(s) ? "募資活動至少需要一位負責人" : undefined}
+                    onClick={() => confirm(`將 ${s.display_name} 移出團隊？`) && remove.mutate(s.user_id)}
+                  >
                     移除
                   </Button>
                 </TableCell>

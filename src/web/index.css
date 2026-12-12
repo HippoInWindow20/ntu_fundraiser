@@ -96,6 +96,7 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
-    font-family: "Noto Sans TC", system-ui, -apple-system, "PingFang TC", sans-serif;
+    /* Latin glyphs from Noto Sans, Chinese from Noto Sans TC. */
+    font-family: "Noto Sans", "Noto Sans TC", -apple-system, sans-serif;
   }
 }
