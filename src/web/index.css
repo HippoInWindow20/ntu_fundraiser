@@ -91,6 +91,10 @@
 }
 
 @layer base {
+  /* Always reserve the scrollbar's space so short pages don't shift the centered layout sideways. */
+  html {
+    scrollbar-gutter: stable;
+  }
   * {
     @apply border-border outline-ring/50;
   }

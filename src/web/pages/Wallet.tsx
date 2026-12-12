@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger, underlineTabsList, underlineTabsTrigger } from "@/components/ui/tabs";
 import { api, post } from "@/lib/api";
 import { credits, dateTime } from "@/lib/format";
 import { useMe } from "@/lib/hooks";
@@ -106,9 +106,9 @@ export function Wallet() {
         <ErrorState error={wallet.error} />
       ) : (
         <Tabs defaultValue="ledger">
-          <TabsList>
-            <TabsTrigger value="ledger">點數紀錄</TabsTrigger>
-            <TabsTrigger value="topups">儲值紀錄</TabsTrigger>
+          <TabsList variant="line" className={underlineTabsList}>
+            <TabsTrigger value="ledger" className={underlineTabsTrigger}>點數紀錄</TabsTrigger>
+            <TabsTrigger value="topups" className={underlineTabsTrigger}>儲值紀錄</TabsTrigger>
           </TabsList>
           <TabsContent value="ledger">
             {wallet.data.ledger.length === 0 ? (

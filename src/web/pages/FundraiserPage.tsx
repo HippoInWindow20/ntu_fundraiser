@@ -21,7 +21,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger, underlineTabsList, underlineTabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { api, post } from "@/lib/api";
 import { credits, date, dateTime, isEnded, num, remaining } from "@/lib/format";
@@ -137,11 +137,11 @@ export function FundraiserPage() {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <Tabs defaultValue="about">
-          <TabsList>
-            <TabsTrigger value="about">介紹</TabsTrigger>
-            <TabsTrigger value="posts">動態</TabsTrigger>
-            <TabsTrigger value="comments">留言</TabsTrigger>
-            <TabsTrigger value="supporters">贊助紀錄</TabsTrigger>
+          <TabsList variant="line" className={underlineTabsList}>
+            <TabsTrigger value="about" className={underlineTabsTrigger}>介紹</TabsTrigger>
+            <TabsTrigger value="posts" className={underlineTabsTrigger}>動態</TabsTrigger>
+            <TabsTrigger value="comments" className={underlineTabsTrigger}>留言</TabsTrigger>
+            <TabsTrigger value="supporters" className={underlineTabsTrigger}>贊助紀錄</TabsTrigger>
           </TabsList>
           <TabsContent value="about" className="space-y-6 pt-2">
             <p className="whitespace-pre-wrap leading-relaxed">{f.description}</p>

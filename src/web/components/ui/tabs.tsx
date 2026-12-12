@@ -85,4 +85,17 @@ function TabsContent({
   )
 }
 
-export { Tabs, TabsList, TabsTrigger, TabsContent, tabsListVariants }
+/**
+ * Site underline tabs: labels on a thin gray baseline; the active tab is bold pink with a thick
+ * pink bar resting on top of the baseline. Pass as className to TabsList / TabsTrigger
+ * (TabsList with variant="line").
+ */
+const underlineTabsList =
+  "h-auto w-full justify-start gap-0 border-b border-border p-0"
+const underlineTabsTrigger =
+  "h-auto flex-none rounded-none border-0 px-3 pt-2 pb-3.5 text-base font-normal text-foreground sm:px-8 dark:text-foreground " +
+  "data-[state=active]:font-bold data-[state=active]:text-primary dark:data-[state=active]:text-primary " +
+  // "!" so these win over the base trigger's bar offset (bottom:-5px), which pushed the bar below the baseline.
+  "after:bg-primary after:bottom-0! after:h-2!"
+
+export { Tabs, TabsList, TabsTrigger, TabsContent, tabsListVariants, underlineTabsList, underlineTabsTrigger }

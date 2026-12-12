@@ -7,7 +7,7 @@ import { Empty, ErrorState, Loading } from "@/components/States";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger, underlineTabsList, underlineTabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import type { FundraiserSummary } from "@/lib/types";
 
@@ -67,11 +67,17 @@ export function Home() {
       </form>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Tabs value={status} onValueChange={(v) => update({ status: v })}>
-          <TabsList>
-            <TabsTrigger value="active">進行中</TabsTrigger>
-            <TabsTrigger value="ended">已結束</TabsTrigger>
-            <TabsTrigger value="all">全部</TabsTrigger>
+        <Tabs value={status} onValueChange={(v) => update({ status: v })} className="min-w-0 flex-1">
+          <TabsList variant="line" className={underlineTabsList}>
+            {[
+              ["active", "進行中"],
+              ["ended", "已結束"],
+              ["all", "全部"],
+            ].map(([value, label]) => (
+              <TabsTrigger key={value} value={value} className={underlineTabsTrigger}>
+                {label}
+              </TabsTrigger>
+            ))}
           </TabsList>
         </Tabs>
         <Select value={sort} onValueChange={(v) => update({ sort: v })}>

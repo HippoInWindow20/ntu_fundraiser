@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger, underlineTabsList, underlineTabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError, del, patch, post } from "@/lib/api";
 import { credits, dateTime } from "@/lib/format";
@@ -66,11 +66,11 @@ export function ManageFundraiser() {
         管理：{f.title}
       </PageTitle>
       <Tabs defaultValue={isAdmin ? "info" : "posts"}>
-        <TabsList>
-          {isAdmin && <TabsTrigger value="info">基本資料</TabsTrigger>}
-          <TabsTrigger value="posts">動態貼文</TabsTrigger>
-          <TabsTrigger value="staff">團隊成員</TabsTrigger>
-          <TabsTrigger value="supporters">支持者</TabsTrigger>
+        <TabsList variant="line" className={underlineTabsList}>
+          {isAdmin && <TabsTrigger value="info" className={underlineTabsTrigger}>基本資料</TabsTrigger>}
+          <TabsTrigger value="posts" className={underlineTabsTrigger}>動態貼文</TabsTrigger>
+          <TabsTrigger value="staff" className={underlineTabsTrigger}>團隊成員</TabsTrigger>
+          <TabsTrigger value="supporters" className={underlineTabsTrigger}>支持者</TabsTrigger>
         </TabsList>
         {isAdmin && (
           <TabsContent value="info" className="pt-4">

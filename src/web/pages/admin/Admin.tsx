@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger, underlineTabsList, underlineTabsTrigger } from "@/components/ui/tabs";
 import { api, ApiError, post } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { credits, dateTime } from "@/lib/format";
@@ -25,11 +25,11 @@ export function Admin() {
     <div>
       <PageTitle>管理後台</PageTitle>
       <Tabs defaultValue="reports">
-        <TabsList>
-          <TabsTrigger value="reports">檢舉審核</TabsTrigger>
-          <TabsTrigger value="users">使用者</TabsTrigger>
-          <TabsTrigger value="grants">點數發放</TabsTrigger>
-          <TabsTrigger value="analytics">數據分析</TabsTrigger>
+        <TabsList variant="line" className={underlineTabsList}>
+          <TabsTrigger value="reports" className={underlineTabsTrigger}>檢舉審核</TabsTrigger>
+          <TabsTrigger value="users" className={underlineTabsTrigger}>使用者</TabsTrigger>
+          <TabsTrigger value="grants" className={underlineTabsTrigger}>點數發放</TabsTrigger>
+          <TabsTrigger value="analytics" className={underlineTabsTrigger}>數據分析</TabsTrigger>
         </TabsList>
         <TabsContent value="reports" className="pt-4">
           <Reports />
@@ -75,10 +75,10 @@ function Reports() {
   return (
     <div className="space-y-4">
       <Tabs value={status} onValueChange={(v) => setStatus(v as typeof status)}>
-        <TabsList>
-          <TabsTrigger value="A">待審核</TabsTrigger>
-          <TabsTrigger value="R">已處理</TabsTrigger>
-          <TabsTrigger value="all">全部</TabsTrigger>
+        <TabsList variant="line" className={underlineTabsList}>
+          <TabsTrigger value="A" className={underlineTabsTrigger}>待審核</TabsTrigger>
+          <TabsTrigger value="R" className={underlineTabsTrigger}>已處理</TabsTrigger>
+          <TabsTrigger value="all" className={underlineTabsTrigger}>全部</TabsTrigger>
         </TabsList>
       </Tabs>
       {reports.isPending ? (
