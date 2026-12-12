@@ -8,6 +8,7 @@ import reportHotspots from "../../../sql/analytics/report_hotspots.sql?raw";
 import supporterLoyalty from "../../../sql/analytics/supporter_loyalty.sql?raw";
 import tierReach from "../../../sql/analytics/tier_reach.sql?raw";
 import topFundraisers from "../../../sql/analytics/top_fundraisers.sql?raw";
+import { EVENT_RETENTION_DAYS } from "../../shared/analytics";
 import { withTx } from "../db";
 import type { AppEnv } from "../types";
 import { adminOnly, eventSink, fail, idParam } from "../util";
@@ -16,7 +17,7 @@ const range = z.object({
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),
   bucket: z.enum(["day", "week"]).default("day"),
-  days: z.coerce.number().int().min(1).max(365).default(30),
+  days: z.coerce.number().int().min(1).max(EVENT_RETENTION_DAYS).default(30),
   fundraiserId: z.coerce.number().int().positive().optional(),
 });
 

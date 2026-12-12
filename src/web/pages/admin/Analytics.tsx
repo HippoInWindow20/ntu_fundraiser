@@ -44,7 +44,7 @@ export function Analytics() {
             <SelectItem value="7">最近 7 天</SelectItem>
             <SelectItem value="30">最近 30 天</SelectItem>
             <SelectItem value="90">最近 90 天</SelectItem>
-            <SelectItem value="365">最近一年</SelectItem>
+            <SelectItem value="180">最近 180 天</SelectItem>
           </SelectContent>
         </Select>
       </div>

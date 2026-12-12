@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { logger } from "hono/logger";
 import { Client } from "pg";
+import donationDailyRefresh from "../../sql/rollup/donation_daily_refresh.sql?raw";
 import { authMiddleware } from "./auth";
 import { dbMiddleware } from "./db";
 import { admin } from "./routes/admin";
@@ -69,13 +70,15 @@ export type AppType = typeof routes;
 export default {
   fetch: app.fetch,
 
-  /** Daily: close fundraisers past their end date, and roll up recent MongoDB events. */
+  /** Daily: close fundraisers past their end date, roll up donations per day, and roll up recent MongoDB events. */
   async scheduled(_controller, env, ctx) {
     const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();
     try {
       const { rowCount } = await client.query("UPDATE fundraiser SET status = 'C' WHERE status = 'A' AND ends_at <= now()");
       console.log(`closed ${rowCount} ended fundraisers`);
+      const rollup = await client.query(donationDailyRefresh);
+      console.log(`donation_daily: ${rollup.rowCount} (day, fundraiser) rows refreshed`);
     } finally {
       ctx.waitUntil(client.end());
     }

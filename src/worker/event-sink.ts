@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { MongoBulkWriteError, MongoClient, type Collection } from "mongodb";
+import { EVENT_RETENTION_DAYS } from "../shared/analytics";
 
 // Behavioral events go to MongoDB through this single Durable Object instance. It keeps
 // one MongoClient open between requests and batches inserts, instead of every Worker
@@ -68,8 +69,9 @@ export class EventSink extends DurableObject<Env> {
     if (!this.indexesReady) {
       await Promise.all([
         db.collection(COLLECTION.view).createIndex({ fundraiser_id: 1, ts: -1 }),
-        db.collection(COLLECTION.view).createIndex({ ts: -1 }),
-        db.collection(COLLECTION.search).createIndex({ ts: -1 }),
+        // TTL: raw events are deleted after the retention period (daily_stats keeps the totals).
+        db.collection(COLLECTION.view).createIndex({ ts: 1 }, { expireAfterSeconds: EVENT_RETENTION_DAYS * 86_400 }),
+        db.collection(COLLECTION.search).createIndex({ ts: 1 }, { expireAfterSeconds: EVENT_RETENTION_DAYS * 86_400 }),
         db.collection("daily_stats").createIndex({ day: 1 }, { unique: true }), // required by $merge on: "day"
       ]);
       this.indexesReady = true;
