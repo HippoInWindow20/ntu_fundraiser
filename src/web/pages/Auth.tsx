@@ -92,6 +92,7 @@ export function SignUp() {
         lname: f.lname,
         displayName: f.displayName,
         telNo: f.telNo,
+        acceptTerms: f.acceptTerms === "on",
       });
       setSentTo(email);
     } catch (err) {
@@ -130,6 +131,16 @@ export function SignUp() {
         </div>
         <Field id="displayName" label="顯示名稱" maxLength={50} autoComplete="nickname" />
         <Field id="telNo" label="電話" type="tel" maxLength={20} autoComplete="tel" />
+        <label className="flex items-start gap-2 text-sm leading-snug">
+          {/* required: the browser won't submit until it is checked (the server checks too) */}
+          <input type="checkbox" name="acceptTerms" required className="mt-0.5 size-4 shrink-0 accent-primary" />
+          <span>
+            我已閱讀並同意{" "}
+            <Link to="/terms" target="_blank" rel="noopener" className="font-medium text-foreground underline underline-offset-4">
+              服務條款
+            </Link>
+          </span>
+        </label>
         <Button type="submit" className="w-full" disabled={pending}>
           註冊
         </Button>

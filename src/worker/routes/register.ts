@@ -11,6 +11,8 @@ const body = z.object({
   lname: z.string().trim().min(1).max(100),
   displayName: z.string().trim().min(1).max(50),
   telNo: z.string().trim().min(1).max(20),
+  // The sign-up form's terms of service checkbox; registering requires agreeing to them.
+  acceptTerms: z.literal(true, "請先閱讀並同意服務條款"),
 });
 
 /** Random password nobody knows; the student sets their own through the mailed link. */

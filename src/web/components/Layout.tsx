@@ -147,8 +147,13 @@ export function Layout() {
           發起募資
         </Link>
       )}
-      <footer className="border-t py-6 text-center text-xs text-muted-foreground">
-        © NTU FUN Team All Rights Reserved 2026.
+      <footer className="space-y-2 border-t py-6 text-center text-xs text-muted-foreground">
+        <nav>
+          <Link to="/terms" className="underline-offset-4 hover:text-foreground hover:underline">
+            服務條款
+          </Link>
+        </nav>
+        <p>© NTU FUN Team All Rights Reserved 2026.</p>
       </footer>
     </div>
   );
