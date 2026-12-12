@@ -5,8 +5,9 @@
 `005_donation_daily.sql` adds the `donation_daily` rollup, which `rollup/donation_daily_refresh.sql` fills (daily cron).
 `002_indexes.sql` holds the secondary indexes, kept separate so they can be benchmarked
 (`npm run db:benchmark`, results in `docs/benchmark.md`); `006_donation_created_brin.sql` replaces its
-B-tree on `donation(created_at)` with a BRIN index. `analytics/` holds the analysis queries that the admin
-dashboard runs.
+B-tree on `donation(created_at)` with a BRIN index. `008_passwordless.sql` adds better-auth's `passkey`
+table and removes the password hashes (sign-in is by mailed code or passkey). `analytics/` holds the analysis
+queries that the admin dashboard runs.
 
 ## Differences from the proposal's data dictionary
 
@@ -15,11 +16,11 @@ The final report should be updated to match these changes.
 | Where | Proposal | Implemented | Why |
 |---|---|---|---|
 | `USER` | table `USER`, PK `USER_ID` | table `users`, PK `id` | `USER` is reserved in PostgreSQL; better-auth expects `id` |
-| `USER` | no password, no `STATUS` | `status` {A active, D deleted}; password hash lives in better-auth's `account` table | soft delete; the ER diagram had `status` but the data dictionary didn't |
+| `USER` | no password, no `STATUS` | `status` {A active, D deleted}; still no password: sign-in is by a 6-digit code mailed to the NTU mailbox (kept hashed in `verification` for 5 minutes) or by a passkey (`passkey` table) | soft delete; the ER diagram had `status` but the data dictionary didn't |
 | `USER` | — | `email_verified`, `banned`, `ban_reason`, `ban_expires`, `created_at`, `updated_at` | required by better-auth and its admin plugin (`banned` = admin suspension) |
 | `USER.STUDENT_ID` | NOT NULL | NOT NULL + CHECK on the format; unique among **active** users (partial unique index) | a student can register again after deleting their account |
-| `USER.EMAIL` | any address | must be `<student id>@ntu.edu.tw`; registration sets a random password and mails a set-password link, and `email_verified` becomes true when the password is set through it | owning the NTU mailbox proves being that student (NTU SSO is not available). Nobody can pre-claim another student's account, because the real student can always take it over through the link. Only verified accounts can sign in, and only verified, non-banned accounts receive the semester grant |
-| New tables | — | `session`, `account`, `verification` | better-auth (login sessions, credentials, tokens), 16 tables in total |
+| `USER.EMAIL` | any address | must be `<student id>@ntu.edu.tw`; registration mails a sign-in code, and `email_verified` becomes true on the first sign-in with it | owning the NTU mailbox proves being that student (NTU SSO is not available). Nobody can pre-claim another student's account, because the real student can always take it over by signing in with a code, which also revokes the squatter's sessions. Only verified accounts can sign in, and only verified, non-banned accounts receive the semester grant |
+| New tables | — | `session`, `account`, `verification`, `passkey` | better-auth (login sessions, linked accounts, sign-in codes, passkeys); 20 tables in total across the migrations |
 | `FUNDRAISER_STAFF.ROLE` | `VARCHAR(200)`, meaning "Image URL", domain on `USER_ID` [1, 20] | `VARCHAR(20)` {admin, staff} | typos in the data dictionary |
 | `MILESTONE.SEQ_ID`, `TIER.MIN_AMT` | mixed names | `seq_no`, `min_amount` everywhere | consistency with the relational schema figure |
 | `TIER` | PK unspecified | PK (`fundraiser_id`, `seq_no`) | same as `MILESTONE` |
@@ -44,11 +45,11 @@ taking donations with it. The affected tables are `donation`, `topup`, `transact
 `post`, `comment_*`.
 
 `CASCADE` is kept only where the child rows have no meaning without the parent: `fundraiser_image`, `fundraiser_tag`,
-`fundraiser_staff`, `milestone`, `tier`, and better-auth's `session` / `account`.
+`fundraiser_staff`, `milestone`, `tier`, and better-auth's `session` / `account` / `passkey`.
 
 Deleting an account (`DELETE /api/me`) sets `status = 'D'` and clears personal data: the display name
 becomes "已刪除的使用者", the email becomes `deleted-<id>@deleted.invalid`, and the real name, phone and
-avatar are cleared. It also deletes the sessions and credentials. The donations, comments and top-ups
+avatar are cleared. It also deletes the sessions, linked accounts and passkeys. The donations, comments and top-ups
 stay, attributed to the anonymised row. `student_id` is kept because the row still accounts for
 university-funded credits, but no query that shows other users returns it for a deleted account.
 Deletion is refused while the user is the only active admin of a fundraiser, or has a PayUNi order
