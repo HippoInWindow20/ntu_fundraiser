@@ -14,7 +14,7 @@ interface Row {
   title: string;
   status: "A" | "C" | "D";
   amount_raised: number;
-  ends_at: string | null;
+  ends_at: string;
   role: "admin" | "staff";
 }
 

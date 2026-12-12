@@ -31,7 +31,8 @@ const fundraiserBody = z.object({
   title: z.string().trim().min(1).max(100),
   description: z.string().trim().min(1).max(1000),
   createdBy: z.string().trim().min(1).max(100),
-  endsAt: z.iso.datetime({ offset: true }).nullable(),
+  // Required: every new or edited fundraiser has a deadline (older rows may still have none).
+  endsAt: z.iso.datetime({ offset: true }),
   images: imageList,
   milestones: milestoneList,
   tiers: tierList,
@@ -164,7 +165,7 @@ export const fundraisers = new Hono<AppEnv>()
   .post("/", zValidator("json", fundraiserBody), async (c) => {
     const user = requireUser(c);
     const body = c.req.valid("json");
-    if (body.endsAt && new Date(body.endsAt).getTime() <= Date.now()) fail(422, "截止時間必須在未來");
+    if (new Date(body.endsAt).getTime() <= Date.now()) fail(422, "截止時間必須在未來");
     const id = await withTx(c, async (db) => {
       // The creator becomes the first admin, so they must still be active when this commits
       // (account deletion holds this lock while it checks the user's fundraisers).
@@ -257,7 +258,7 @@ export const fundraisers = new Hono<AppEnv>()
           // Reopening needs a deadline in the future; otherwise the fundraiser stays unreachable
           // (listing and donating require ends_at > now()) and the cron closes it again.
           const { rows } = await db.query<{ ends_at: Date | null }>("SELECT ends_at FROM fundraiser WHERE fundraiser_id = $1", [id]);
-          const endsAt = body.endsAt !== undefined ? (body.endsAt ? new Date(body.endsAt) : null) : rows[0]?.ends_at;
+          const endsAt = body.endsAt !== undefined ? new Date(body.endsAt) : rows[0]?.ends_at;
           if (endsAt && endsAt.getTime() <= Date.now()) fail(422, "截止時間已過，請先設定新的截止時間再重新開放");
         }
         const { rowCount } = await db.query(

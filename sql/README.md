@@ -1,7 +1,7 @@
 # Schema notes
 
 `001_schema.sql` implements the relational schema from the proposal (Figure 2 and Appendix 1).
-`003_fundraiser_tag.sql` adds fundraiser tags.
+`003_fundraiser_tag.sql` adds fundraiser tags; `004_fundraiser_ends_at_required.sql` makes the deadline mandatory.
 `002_indexes.sql` holds the secondary indexes, kept separate so they can be benchmarked
 (`npm run db:benchmark`, results in `docs/benchmark.md`). `analytics/` holds the analysis queries
 that the admin dashboard runs.
@@ -27,6 +27,7 @@ The final report should be updated to match these changes.
 | `TOPUP` | — | `type` {P PayUNi payment, G semester grant} | the 1000-credit semester grant needs a record in the credit history |
 | Creator of a fundraiser | `CREATED_BY` | `created_by` stays the display name of the group/person; the creator is the first `fundraiser_staff` row with role `admin` | `CREATED_BY` is a name, not a user FK |
 | `FUNDRAISER_TAG` | — | new table (`fundraiser_id`, `tag`), PK on both, `003_fundraiser_tag.sql`; every fundraiser needs 1–10 tags of up to 20 characters | lets users filter fundraisers by topic; tags are stored normalized (no leading `#`, Latin letters lower-cased, no commas) so a filter is an equality match |
+| `FUNDRAISER.ENDS_AT` | nullable | NOT NULL (`004_fundraiser_ends_at_required.sql`; fundraisers that had none were given 2027-04-18 23:59:59 Asia/Taipei) | every fundraiser must have a deadline |
 | Referential triggers | everything `ON DELETE CASCADE` | see below | the course brief warns that cascading deletes destroy history |
 
 ### Delete behaviour

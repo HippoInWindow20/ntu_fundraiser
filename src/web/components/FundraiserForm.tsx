@@ -107,10 +107,11 @@ export function FundraiserForm({
               {tagError ? "請至少新增一個標籤" : "輸入後按 Enter 或逗號新增，例：音樂、社團展演"}
             </p>
           </Field>
-          <Field label="截止時間（選填）" id="endsAt">
+          <Field label="截止時間" id="endsAt">
             <Input
               id="endsAt"
               type="datetime-local"
+              required
               value={toLocalInput(v.endsAt)}
               onChange={(e) => set("endsAt", e.target.value ? new Date(e.target.value).toISOString() : null)}
             />

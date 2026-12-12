@@ -5,7 +5,7 @@ export interface FundraiserSummary {
   title: string;
   created_by: string;
   created_at: string;
-  ends_at: string | null;
+  ends_at: string;
   amount_raised: number;
   status: "A" | "C" | "D";
   cover_url: string | null;
@@ -43,7 +43,7 @@ export interface FundraiserDetail {
   description: string;
   created_by: string;
   created_at: string;
-  ends_at: string | null;
+  ends_at: string;
   amount_raised: number;
   status: "A" | "C" | "D";
   supporter_count: number;

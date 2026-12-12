@@ -10,7 +10,7 @@
 // Usage: npm run db:seed                 full dataset (~30k users, ~1M donations)
 //        npm run db:seed -- --small      quick dataset for development
 //        npm run db:seed -- --no-indexes leave out sql/002_indexes.sql (for before/after benchmarks)
-// Requires sql/001 to be applied (npm run db:migrate -- --only 001). Existing data is replaced.
+// Requires sql/001, 003 and 004 to be applied (npm run db:migrate -- --only 001,003,004). Existing data is replaced.
 import { fakerZH_TW as faker } from "@faker-js/faker";
 import { readFileSync } from "node:fs";
 import { once } from "node:events";
@@ -176,7 +176,7 @@ interface Fundraiser {
   description: string;
   createdBy: string;
   createdAt: number;
-  endsAt: number | null;
+  endsAt: number;
   status: "A" | "C" | "D";
   popularity: number;
   template: (typeof TEMPLATES)[number];
@@ -194,7 +194,7 @@ const activeUsersAt = (t: number) => users.filter((u) => u.role === "user" && u.
 for (let id = 1; id <= CFG.fundraisers; id++) {
   const sem = weighted(semesterWeights);
   const createdAt = Math.min(between(sem.start - 7 * DAY, sem.end - 10 * DAY), NOW - 2 * DAY);
-  const endsAt = chance(0.15) ? null : createdAt + int(21, 100) * DAY + int(0, 23) * HOUR;
+  const endsAt = createdAt + int(21, 100) * DAY + int(0, 23) * HOUR;
   const template = weighted(TEMPLATES.map((t) => [t, 1] as const));
   const candidates = activeUsersAt(createdAt);
   const organizer = pick(candidates);
@@ -225,7 +225,7 @@ for (let id = 1; id <= CFG.fundraisers; id++) {
     createdBy: org.slice(0, 100),
     createdAt,
     endsAt,
-    status: endsAt !== null && endsAt <= NOW ? "C" : "A",
+    status: endsAt <= NOW ? "C" : "A",
     // Heavy tail: a few fundraisers draw most of the attention.
     popularity: template.appeal * Math.min(15, Math.pow(1 - rand(), -1 / 1.5)),
     template,
@@ -249,7 +249,7 @@ const dayIndex = (t: number) => Math.floor((t - LAUNCH) / DAY);
 const activeByDay: { ids: Int32Array; cum: Float64Array }[] = [];
 for (let d = 0; d <= dayIndex(NOW); d++) {
   const dayStart = LAUNCH + d * DAY;
-  const list = fundraisers.filter((f) => f.createdAt <= dayStart + DAY && (f.endsAt === null || f.endsAt > dayStart));
+  const list = fundraisers.filter((f) => f.createdAt <= dayStart + DAY && f.endsAt > dayStart);
   const ids = new Int32Array(list.length);
   const cum = new Float64Array(list.length);
   let s = 0;
@@ -358,7 +358,7 @@ for (const f of fundraisers) {
 // ---------------------------------------------------------------------------
 // Posts, comments, reports
 // ---------------------------------------------------------------------------
-const lastActivity = (f: Fundraiser) => Math.min(NOW - HOUR, (f.endsAt ?? NOW) + 21 * DAY);
+const lastActivity = (f: Fundraiser) => Math.min(NOW - HOUR, f.endsAt + 21 * DAY);
 const supportersOf = (f: Fundraiser) => [...f.supporters];
 
 interface Post { id: number; fid: number; creator: number; title: string; content: string; createdAt: number; modifiedAt: number; status: "A" | "D" }
@@ -491,7 +491,7 @@ const client = new pg.Client({ connectionString: DATABASE_URL });
 await client.connect();
 const exists = await client.query("SELECT to_regclass('public.users') IS NOT NULL AND to_regclass('public.fundraiser_tag') IS NOT NULL AS t");
 if (!exists.rows[0].t) {
-  console.error("schema missing: run `npm run db:migrate -- --only 001,003` first");
+  console.error("schema missing: run `npm run db:migrate -- --only 001,003,004` first");
   process.exit(1);
 }
 
@@ -513,7 +513,7 @@ await copy(client, "users",
 await copy(client, "account", ["user_id", "account_id", "provider_id", "password", "created_at", "updated_at"],
   users.map((u) => [u.id, String(u.id), "credential", passwordHash, iso(u.createdAt), iso(u.createdAt)]));
 await copy(client, "fundraiser", ["fundraiser_id", "title", "description", "created_by", "created_at", "ends_at", "amount_raised", "status"],
-  fundraisers.map((f) => [f.id, f.title, f.description, f.createdBy, iso(f.createdAt), f.endsAt === null ? null : iso(f.endsAt), f.raised, f.status]));
+  fundraisers.map((f) => [f.id, f.title, f.description, f.createdBy, iso(f.createdAt), iso(f.endsAt), f.raised, f.status]));
 await copy(client, "fundraiser_image", ["fundraiser_id", "seq_no", "url"],
   fundraisers.flatMap((f) => f.images.map((url, i) => [f.id, i + 1, url])));
 await copy(client, "fundraiser_tag", ["fundraiser_id", "tag"],

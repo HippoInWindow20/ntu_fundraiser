@@ -96,56 +96,57 @@ export function FundraiserPage() {
           </div>
         </div>
 
-        <Card className="h-fit lg:sticky lg:top-20">
-          <CardContent className="space-y-4">
-            <div>
-              <div className="text-3xl font-bold tabular-nums text-primary">{credits(f.amount_raised)}</div>
-              {goal && (
-                <p className="text-sm text-muted-foreground">
-                  {nextMilestone ? `下一個里程碑「${nextMilestone.name}」：${credits(goal)}` : "所有里程碑都已達成！"}
-                </p>
-              )}
-            </div>
-            <Progress value={pct} className="h-2.5" />
-            <div className="grid grid-cols-2 gap-2 text-sm">
-              <div className="flex items-center gap-1.5">
-                <Users className="size-4 text-muted-foreground" />
-                {num(f.supporter_count)} 位支持者
-              </div>
-              <div className="flex items-center gap-1.5">
-                <CalendarClock className="size-4 text-muted-foreground" />
-                {remaining(f.ends_at)}
-              </div>
-            </div>
-            {f.me && f.me.totalDonated > 0 && (
-              <div className="rounded-md bg-accent px-3 py-2 text-sm">
-                你已支持 {credits(f.me.totalDonated)}
-                {f.me.tier && (
-                  <>
-                    ，達成 <Badge className="ml-1">{f.me.tier.name}</Badge>
-                  </>
+        <div className="h-fit space-y-4 lg:sticky lg:top-20">
+          <Card>
+            <CardContent className="space-y-4">
+              <div>
+                <div className="text-3xl font-bold tabular-nums text-primary">{credits(f.amount_raised)}</div>
+                {goal && (
+                  <p className="text-sm text-muted-foreground">
+                    {nextMilestone ? `下一個里程碑「${nextMilestone.name}」：${credits(goal)}` : "所有里程碑都已達成！"}
+                  </p>
                 )}
               </div>
-            )}
-            {me ? (
-              <DonateDialog fundraiser={f} balance={me.account_balance} disabled={ended} />
-            ) : (
-              <Button asChild className="w-full" size="lg">
-                <Link to="/sign-in">登入後支持</Link>
-              </Button>
-            )}
-            <div className="flex gap-2">
+              <Progress value={pct} className="h-2.5" />
+              <div className="grid grid-cols-2 gap-2 text-sm">
+                <div className="flex items-center gap-1.5">
+                  <Users className="size-4 text-muted-foreground" />
+                  {num(f.supporter_count)} 位支持者
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <CalendarClock className="size-4 text-muted-foreground" />
+                  {remaining(f.ends_at)}
+                </div>
+              </div>
+              {f.me && f.me.totalDonated > 0 && (
+                <div className="rounded-md bg-accent px-3 py-2 text-sm">
+                  你已支持 {credits(f.me.totalDonated)}
+                  {f.me.tier && (
+                    <>
+                      ，達成 <Badge className="ml-1">{f.me.tier.name}</Badge>
+                    </>
+                  )}
+                </div>
+              )}
+              {me ? (
+                <DonateDialog fundraiser={f} balance={me.account_balance} disabled={ended} />
+              ) : (
+                <Button asChild className="w-full" size="lg">
+                  <Link to="/sign-in">登入後支持</Link>
+                </Button>
+              )}
               {isStaff && (
-                <Button asChild variant="outline" className="flex-1">
+                <Button asChild variant="outline" className="w-full">
                   <Link to={`/fundraisers/${f.fundraiser_id}/manage`}>
                     <Settings /> 管理
                   </Link>
                 </Button>
               )}
-              {me && isSupporter && !f.me?.role && <ReportDialog fundraiserId={f.fundraiser_id} />}
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+          {/* The fundraiser's own staff don't report it. Only supporters may (server rule). */}
+          {!f.me?.role && <ReportButton fundraiserId={f.fundraiser_id} signedIn={!!me} isSupporter={isSupporter} />}
+        </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
@@ -318,6 +319,28 @@ function DonateDialog({ fundraiser, balance, disabled }: { fundraiser: Fundraise
   );
 }
 
+const reportButtonClass =
+  "h-12 w-full rounded-xl border-2 bg-background text-base text-destructive shadow-none hover:bg-destructive/5 hover:text-destructive dark:bg-background dark:hover:bg-destructive/10";
+
+/** Outlined red button beneath the status card. Opens the report form for supporters, explains the rule to others. */
+function ReportButton({ fundraiserId, signedIn, isSupporter }: { fundraiserId: number; signedIn: boolean; isSupporter: boolean }) {
+  if (isSupporter) return <ReportDialog fundraiserId={fundraiserId} />;
+  if (!signedIn) {
+    return (
+      <Button asChild variant="outline" className={reportButtonClass}>
+        <Link to="/sign-in">
+          <Flag /> 檢舉
+        </Link>
+      </Button>
+    );
+  }
+  return (
+    <Button variant="outline" className={reportButtonClass} onClick={() => toast("支持此募資活動後才能檢舉")}>
+      <Flag /> 檢舉
+    </Button>
+  );
+}
+
 function ReportDialog({ fundraiserId }: { fundraiserId: number }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
@@ -334,7 +357,7 @@ function ReportDialog({ fundraiserId }: { fundraiserId: number }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="ghost" className="flex-1 text-muted-foreground">
+        <Button variant="outline" className={reportButtonClass}>
           <Flag /> 檢舉
         </Button>
       </DialogTrigger>
