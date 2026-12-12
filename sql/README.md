@@ -52,4 +52,4 @@ which marks it for a manual refund.
 
 As argued in the proposal's normalization section, `fundraiser.amount_raised` and
 `milestone.status` are stored rather than computed. Both are updated inside the donation
-transaction, so they cannot drift. `scripts/seed.ts` and the race test check that invariant.
+transaction, so they cannot drift. `scripts/seed.ts` and the race test check that invariant. 
