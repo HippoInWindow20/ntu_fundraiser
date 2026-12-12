@@ -38,4 +38,4 @@ crons = ["5 16 * * *"]
 PAYUNI_API_URL = "https://sandbox-api.payuni.com.tw/api/upp"
 
 [previews.vars]
-PAYUNI_API_URL = "<REPLACE_ME>"
+PAYUNI_API_URL = "https://sandbox-api.payuni.com.tw/api/upp"
