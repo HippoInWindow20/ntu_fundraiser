@@ -10,6 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { UserAvatar } from "@/components/UserAvatar";
 import { signOut } from "@/lib/auth-client";
 import { credits } from "@/lib/format";
@@ -66,6 +67,7 @@ export function Layout() {
             )}
           </nav>
           <div className="ml-auto flex items-center gap-2">
+            <ThemeToggle />
             {me ? (
               <>
                 <Button asChild size="sm" variant="ghost">
