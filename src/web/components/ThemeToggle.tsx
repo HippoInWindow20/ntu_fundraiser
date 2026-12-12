@@ -1,10 +1,10 @@
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Moon, Sun, SunMoon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTheme, type ThemeChoice } from "@/lib/theme";
 
 const NEXT: Record<ThemeChoice, ThemeChoice> = { system: "light", light: "dark", dark: "system" };
 const LABEL: Record<ThemeChoice, string> = { system: "跟隨系統", light: "淺色", dark: "深色" };
-const ICON = { system: Monitor, light: Sun, dark: Moon } as const;
+const ICON = { system: SunMoon, light: Sun, dark: Moon } as const;
 
 /** Header button cycling 跟隨系統 → 淺色 → 深色; the icon shows the current choice. */
 export function ThemeToggle() {
