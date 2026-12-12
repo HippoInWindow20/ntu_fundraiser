@@ -14,6 +14,7 @@ import { UserAvatar } from "@/components/UserAvatar";
 import { signOut } from "@/lib/auth-client";
 import { credits } from "@/lib/format";
 import { useMe } from "@/lib/hooks";
+import logo from "@/assets/logo.png";
 import { cn } from "@/lib/utils";
 import { ADMIN_SECTIONS, adminSection } from "@/pages/admin/sections";
 
@@ -36,9 +37,8 @@ export function Layout() {
     <div className="flex min-h-svh flex-col">
       <header className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4">
-          <Link to="/" className="flex items-center gap-2 font-bold tracking-tight">
-            <span className="rounded-md bg-primary px-1.5 py-0.5 text-primary-foreground">NTU</span>
-            <span>FUN</span>
+          <Link to="/" className="flex shrink-0 items-center">
+            <img src={logo} alt="NTU FUN" width={750} height={250} className="h-10 w-auto" />
           </Link>
           <nav className="hidden items-center gap-4 sm:flex">
             {inAdmin ? (
