@@ -3,11 +3,11 @@ import { Hono } from "hono";
 import type { PoolClient as Client } from "pg";
 import { z } from "zod";
 import { withTx } from "../db";
-import { MAX_TAGS, normalizeTag, splitTags, TAG_MAX_LENGTH, TAG_SEPARATOR_RE } from "../../shared/validation";
+import { IMAGE_URL_RE, MAX_TAGS, normalizeTag, splitTags, TAG_MAX_LENGTH, TAG_SEPARATOR_RE } from "../../shared/validation";
 import type { AppEnv } from "../types";
 import { browserSession, fail, idParam, logEvent, requireStaff, requireUser, requireVisibleFundraiser, staffRole } from "../util";
 
-const imageList = z.array(z.url().max(200)).max(20);
+const imageList = z.array(z.string().regex(IMAGE_URL_RE)).max(20);
 const milestoneList = z
   .array(z.object({ name: z.string().min(1).max(100), description: z.string().max(500), goalAmt: z.number().int().positive() }))
   .max(20);

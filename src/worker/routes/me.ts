@@ -2,6 +2,7 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { z } from "zod";
 import { withTx } from "../db";
+import { IMAGE_URL_RE } from "../../shared/validation";
 import type { AppEnv } from "../types";
 import { fail, requireUser } from "../util";
 
@@ -27,7 +28,7 @@ export const me = new Hono<AppEnv>()
         fname: z.string().trim().min(1).max(100),
         lname: z.string().trim().min(1).max(100),
         telNo: z.string().trim().min(1).max(20),
-        pfpUrl: z.url().max(200).nullable(),
+        pfpUrl: z.string().regex(IMAGE_URL_RE).nullable(),
       }),
     ),
     async (c) => {
