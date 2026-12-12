@@ -98,6 +98,7 @@ export const me = new Hono<AppEnv>()
       );
       await db.query("DELETE FROM session WHERE user_id = $1", [user.id]);
       await db.query("DELETE FROM account WHERE user_id = $1", [user.id]);
+      await db.query("DELETE FROM passkey WHERE user_id = $1", [user.id]);
     });
     return c.json({ ok: true });
   })

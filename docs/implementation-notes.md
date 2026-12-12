@@ -15,11 +15,13 @@ Browser (React SPA)  ──HTTPS / JSON──▶  Cloudflare Worker (Hono API)  
   JSON from `/api/*` (TanStack Query) and hold no data of their own. The fundraiser page polls every 5 s,
   so two browsers see each other's donations.
 - **Backend** (`src/worker`): one Cloudflare Worker serves both the static files and the API. Authentication
-  uses better-auth with email and password and a session cookie. Roles: `users.role` (user / admin) and
+  uses better-auth without passwords: a 6-digit code mailed to the NTU mailbox (email-otp plugin) or a
+  passkey added after signing in (passkey plugin), then a session cookie. Roles: `users.role` (user / admin) and
   `fundraiser_staff.role` (admin / staff per fundraiser). Only the better-auth endpoints the app needs
-  are reachable: sign-in, sign-out, session, password reset, change password, and the admin plugin's
-  ban and unban (which refuse platform admins). Sign-up, update-user, hard delete, role changes and
-  impersonation are closed, because they would bypass the rules below.
+  are reachable: sending a sign-in code, signing in with a code or a passkey, managing one's passkeys,
+  sign-out, session, and the admin plugin's ban and unban (which refuse platform admins). Sign-up,
+  update-user, the other email-otp endpoints (password reset, email change), hard delete, role changes
+  and impersonation are closed, because they would bypass the rules below.
 - **Relational DB**: PostgreSQL. Each request gets a small `pg` pool through Hyperdrive, which pools
   connections to Neon. A transaction runs on one dedicated connection (`withTx` in `src/worker/db.ts`).
 - **NoSQL DB**: MongoDB, for behavior data (section 6).
@@ -33,23 +35,26 @@ with Docker Postgres and Mongo, and two browser windows act as two clients.
 
 | Table | Rows | Source |
 |---|---:|---|
-| donation | 693,675 | simulated (below) |
-| topup | 84,298 | semester grants + simulated PayUNi top-ups |
-| comment_fundraiser | 40,523 | supporters of each fundraiser, ~20% replies |
-| users / account | 30,000 | realistic student IDs (real NTU department codes, degree, entry year), zh-TW names |
-| comment_post | 27,810 | |
-| transaction_event | 11,193 | notify (+ usually return) per PayUNi top-up |
-| post | 3,496 | written by fundraiser staff |
-| fundraiser_image / milestone / tier / fundraiser_staff | 3–4k each | |
-| fundraiser | 1,500 | templates built on real NTU clubs and typical student projects |
-| report | 1,126 | concentrated on ~5% "problematic" fundraisers |
-| MongoDB view_events | 790,331 | derived from donations: every donor viewed first, most viewers don't donate |
-| MongoDB search_events | 45,091 | keyword pool from real titles + 12% queries with no matching fundraiser |
+| donation | 3,092,760 | simulated over 11 semesters (below) |
+| topup | 337,329 | semester grants + simulated PayUNi top-ups |
+| donation_daily | 197,074 | rollup of `donation` per day and fundraiser (§4) |
+| comment_fundraiser | 148,952 | supporters of each fundraiser, ~20% replies |
+| comment_post | 88,668 | |
+| users / account | 70,000 | realistic student IDs (real NTU department codes, degree, entry year 106–115), zh-TW names |
+| transaction_event | 45,016 | notify (+ usually return) per PayUNi top-up |
+| fundraiser_image / milestone / tier / fundraiser_staff / post | 9–10k each | |
+| fundraiser | 4,000 | templates built on real NTU clubs and typical student projects |
+| report | 3,057 | concentrated on ~5% "problematic" fundraisers |
+| MongoDB view_events | 1,286,633 | last 180 days (the retention period), derived from donations: every donor viewed first, most viewers don't donate |
+| MongoDB search_events | 75,009 | last 180 days; keyword pool from real titles + 12% queries with no matching fundraiser |
+
+The PostgreSQL database is 571 MB, within Neon's free 1 GB; `donation` with its indexes is 430 MB of it.
 
 `scripts/seed.ts` is a simulation, not independent random tables. It runs as follows:
 
-1. Students enrol by degree and entry year: undergraduates 4 years, masters 2, PhD 5. The semesters are
-   113-2 to 115-1, with real start dates.
+1. Students enrol by degree and entry year: undergraduates 4 years, masters 2, PhD 5. The platform has run
+   since 110-1 (September 2021), so there are 11 semesters, 110-1 to 115-1, with NTU's class dates. Graduated
+   students keep their accounts, which is why there are more users than NTU has students at a time.
 2. Each enrolled student receives 1000 credits at the start of each semester (`topup.type = 'G'`).
    About 6% also top up through PayUNi, and 5% of those payments fail.
 3. 22% of students never donate. The rest donate at times spread through the semester, to fundraisers
@@ -209,7 +214,17 @@ GROUP BY u.cohort ORDER BY u.cohort;
 ```
 
 **A3. Supporter loyalty** (`supporter_loyalty.sql`): the distribution of how many different fundraisers each
-supporter backs, and how many donate repeatedly to the same one.
+supporter backs, and how many donate repeatedly to the same one. It aggregates twice, per (user, fundraiser) and
+then per user, instead of `COUNT(DISTINCT fundraiser_id)` (see §4):
+
+```sql
+WITH per_pair AS (SELECT user_id, COUNT(*) AS donations FROM donation WHERE status = 'S' GROUP BY user_id, fundraiser_id),
+     per_user AS (SELECT user_id, COUNT(*) AS fundraisers, SUM(donations) AS donations FROM per_pair GROUP BY user_id)
+SELECT CASE WHEN fundraisers >= 10 THEN '10+' ELSE fundraisers::text END AS fundraisers_supported,
+       COUNT(*) AS users, ROUND(AVG(donations), 1) AS avg_donations,
+       COUNT(*) FILTER (WHERE donations > fundraisers) AS repeat_donors
+FROM per_user GROUP BY 1 ORDER BY MIN(fundraisers);
+```
 
 **A4. Tier reach** (`tier_reach.sql`): for the 10 fundraisers that raised the most, how many supporters reached
 each tier. Donations are aggregated per (fundraiser, user), and each total is matched to the highest
@@ -249,29 +264,63 @@ offer yet.
 
 ## 4. Indexes and query tuning
 
-The full numbers are in `docs/benchmark.md`, regenerated by `npm run db:benchmark`. Highlights from the 694k-donation dataset:
+The full numbers are in `docs/benchmark.md`, regenerated by `npm run db:benchmark` (median of 7 `EXPLAIN ANALYZE`
+runs). The dataset is 3.09 million donations over 11 semesters, so the largest table is big enough that plans
+and table sizes matter. It also has to fit Neon's free 1 GB, so index size is part of the trade-off.
 
-| Query | Without `002` indexes | With | Change |
+| Query | Without indexes | With indexes | Change |
 |---|---:|---:|---:|
-| Recent donations of a fundraiser (`donation(fundraiser_id, created_at)`) | 9.4 ms | 0.03 ms | 304× |
-| A user's total for one fundraiser (`donation(user_id, created_at)`) | 8.7 ms | 0.18 ms | 48× |
-| Report hotspots (`report(fundraiser_id)`, donation index for the 7-day sum) | 542 ms | 0.8 ms | 679× |
-| "Popular" browse, correlated subquery | 4346 ms | 11.7 ms | 371× |
-| "Popular" browse, pre-aggregated join | 30.2 ms | 5.9 ms | 5.1× |
+| Recent donations of a fundraiser (`donation(fundraiser_id, created_at)`) | 41.0 ms | 0.03 ms | 1324× |
+| A user's total for one fundraiser (`donation(user_id, created_at)`) | 41.0 ms | 0.08 ms | 500× |
+| Wallet ledger of a user | 60.7 ms | 0.12 ms | 519× |
+| Report hotspots (`report(fundraiser_id)` + the donation index for the 7-day sum) | 1896 ms | 1.3 ms | 1423× |
+| "Popular" browse, correlated subquery (v1) | 10797 ms | 11.1 ms | 969× |
+| "Popular" browse, pre-aggregated join (v2, used by the API) | 111 ms | 9.7 ms | 11× |
+
+| Rewrite | Before | After | Change |
+|---|---:|---:|---:|
+| Donations per day, 90 days: raw table (v1) → `donation_daily` rollup (v2) | 250 ms | 10.6 ms | 24× |
+| Donations per week, 180 days: raw table (v1) → `donation_daily` rollup (v2) | 286 ms | 9.6 ms | 30× |
+| Supporter loyalty: `COUNT(DISTINCT)` (v1) → two-step `GROUP BY` (v2) | 4026 ms | 1603 ms | 2.5× |
+| `donation(created_at)` B-tree → BRIN: index size | 66.3 MB | 24 kB | 2800× smaller |
 
 Findings:
 
-- **The way the SQL is written mattered as much as the index.** The first version of the "popular" sort ran a
-  correlated `COUNT(*)` subquery for each fundraiser. Rewriting it to aggregate recent donations once and
-  `LEFT JOIN` the result is 140× faster without indexes and still 2× faster with them. The API now uses the
-  join (`POPULAR_JOIN` in `routes/fundraisers.ts`).
-- **The 90-day analytics (A1, the time series) barely benefit from indexes.** They read about 25% of `donation`, and
-  the cost is the sort behind `COUNT(DISTINCT user_id)`, which spills to disk (`Sort Method: external
-  merge`). A covering index `donation(created_at) INCLUDE (...)` was tested and not chosen by the planner. The
-  remedies are more `work_mem` for that query, or a pre-aggregated daily summary table refreshed by the
-  daily cron.
-- **Title search uses a `pg_trgm` GIN index** so that `ILIKE '%…%'` can use an index. At 1,500 fundraisers the
-  table is small enough that a sequential scan is just as fast. The index is there for growth.
+- **B-tree indexes on the foreign key plus time** make every per-user and per-fundraiser lookup independent of the
+  table size: without them each one scans 3 million rows (40–60 ms); with them it reads a handful of index pages.
+  Both are composite `(…, created_at)` indexes, so "newest first" lists need no sort either.
+- **How the SQL is written mattered as much as the index.** The first "popular" sort ran a correlated `COUNT(*)`
+  for every active fundraiser: 10.8 s without indexes. Aggregating the last 30 days once and joining the result
+  takes 111 ms without indexes and 9.7 ms with them. The API uses the join (`POPULAR_JOIN` in
+  `routes/fundraisers.ts`).
+- **A rollup table for the time series** (`donation_daily`, migration 005). The dashboard's daily/weekly chart read
+  every donation in range, and indexes did not help: 90 days is a large slice of the table, and the plan was slower
+  with an index (250 ms) than with a parallel sequential scan (154 ms). `donation_daily` keeps one row per day and
+  fundraiser: 197k rows for 3.09M donations, 13 MB. The chart now sums those rows and reads the raw table only
+  after the rollup's last day (today), so results are exact; they were compared bucket by bucket against the
+  raw query. The daily cron refreshes it (`sql/rollup/donation_daily_refresh.sql`). The refresh is an idempotent
+  upsert that starts at the day after the last rolled-up day or 7 days back, whichever is earlier, so a missed
+  run is caught up later. The distinct donor count was dropped from the chart query: distinct counts cannot be
+  summed from daily rows, and the dashboard never displayed it. The same rollup was tried for the "popular" sort
+  and gained nothing (10.4 ms vs 9.7 ms), because 30 days is a small slice that the index already finds, so the
+  API keeps the simpler join.
+- **BRIN instead of B-tree on `donation(created_at)`** (migration 006). Donations are appended in time order, so the
+  physical order follows `created_at`, and a BRIN index that stores only the min/max per block range is enough to
+  skip the irrelevant parts of the table. It is 24 kB instead of 66 MB. For range scans over weeks of data it is just
+  as fast (top fundraisers: 100 ms with either; time series: 250 vs 241 ms). For very selective lookups it is slower,
+  "donations in the last 24 hours" takes 1.07 ms instead of 0.07 ms, which is acceptable for these queries. The
+  66 MB saved is over 10% of the database, against a 1 GB limit.
+- **An index can make a query slower.** Supporter loyalty went from 1.15 s to 4.0 s when the indexes were added.
+  `COUNT(DISTINCT fundraiser_id)` per user needs its input sorted by user, so the planner walked
+  `donation_user_created_idx` through all 3 million rows, with a random heap access for each. Rewriting it as two
+  `GROUP BY`s (per user and fundraiser, then per user) needs no ordering. The planner then uses a parallel
+  sequential scan with hash aggregation (1.4–1.6 s), the same speed as before the indexes, and the results are
+  identical. Raising `work_mem` was also tried and did not help either version.
+- **Queries that read most of the table stay at 100–300 ms.** Credit utilization by cohort and top fundraisers
+  aggregate every donation in their range. They are admin analytics, run occasionally, and indexes cannot shorten a
+  full aggregation; the rollup would be the next step if they had to be faster.
+- **Title search uses a `pg_trgm` GIN index** so that `ILIKE '%…%'` can use an index. At 4,000 fundraisers a
+  sequential scan is just as fast. The index is there for growth.
 
 ## 5. Transactions and concurrency control
 
@@ -308,10 +357,10 @@ A document store keeps the write path cheap and the aggregation pipeline express
 **Documents.**
 
 ```js
-// view_events — index { fundraiser_id: 1, ts: -1 }, { ts: -1 }
+// view_events — index { fundraiser_id: 1, ts: -1 }; TTL index { ts: 1 } (expire after 180 days)
 { fundraiser_id: 85, user_id: 1234 | null, session_id: "…", src: "search" | "home" | "direct" | null,
   q: "吉他" | null, ua: "Mozilla/5.0 …", ts: ISODate(…) }
-// search_events — index { ts: -1 }
+// search_events — TTL index { ts: 1 } (expire after 180 days)
 { q: "吉他", filters: { status: "active", sort: "popular" }, result_count: 7, user_id: 1234 | null, session_id: "…", ts: ISODate(…) }
 // daily_stats — unique index { day: 1 }; written by the daily cron with $merge
 { day: "2026-11-27", views: 6512, unique_viewers: 6100, fundraisers_viewed: 310, searches: 380, zero_result_searches: 41 }
@@ -330,3 +379,9 @@ written batch is never double counted.
 **Analyses.** The funnel (A6), searches with no results (A7), and `daily_stats` for daily traffic.
 The daily cron recomputes the last 7 days. The rollup is idempotent (`$merge`), so a day missed
 while MongoDB was down, or events flushed after midnight, get filled in later.
+
+**Retention.** Raw events are only needed for recent analyses, while their volume grows without bound
+(about 7,000 views a day, so 1.3 million documents in 180 days). TTL indexes on `ts` make MongoDB delete
+events older than 180 days (`EVENT_RETENTION_DAYS` in `src/shared/analytics.ts`), and the analyses that read
+raw events accept at most 180 days. `daily_stats` is never expired, so traffic totals stay available for
+every past day. This caps the collections at roughly 300 MB, inside Atlas M0's 512 MB.

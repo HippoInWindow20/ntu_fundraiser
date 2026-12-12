@@ -15,6 +15,7 @@ import { authClient } from "@/lib/auth-client";
 import { credits, dateTime } from "@/lib/format";
 import { useMe } from "@/lib/hooks";
 import { Analytics } from "./Analytics";
+import { AdminLog } from "./AdminLog";
 import { ADMIN_SECTIONS, adminSection } from "./sections";
 
 export function Admin() {
@@ -48,6 +49,9 @@ export function Admin() {
         </TabsContent>
         <TabsContent value="analytics" className="pt-4">
           <Analytics />
+        </TabsContent>
+        <TabsContent value="logs" className="pt-4">
+          <AdminLog />
         </TabsContent>
       </Tabs>
     </div>

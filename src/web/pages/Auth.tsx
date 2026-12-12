@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { KeyRound } from "lucide-react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { post } from "@/lib/api";
 import { authClient, signIn } from "@/lib/auth-client";
-import { STUDENT_ID_RE } from "../../shared/validation";
+import { STUDENT_ID_RE, ntuEmail } from "../../shared/validation";
 
 function AuthCard({ title, description, children, footer }: { title: string; description: string; children: ReactNode; footer: ReactNode }) {
   return (
@@ -34,44 +35,188 @@ function Field({ id, label, ...props }: { id: string; label: string } & React.Co
   );
 }
 
-export function SignIn() {
+const OTP_ERRORS: Record<string, string> = {
+  INVALID_OTP: "驗證碼錯誤",
+  OTP_EXPIRED: "驗證碼已過期，請重新寄送",
+  TOO_MANY_ATTEMPTS: "錯誤次數過多，請重新寄送驗證碼",
+};
+const RESEND_COOLDOWN = 60;
+
+const passkeySupported = () => typeof window !== "undefined" && "PublicKeyCredential" in window;
+
+/** Mails a sign-in code; for an address with no account the server answers the same but sends nothing. */
+async function sendCode(email: string) {
+  const { error } = await authClient.emailOtp.sendVerificationOtp({ email, type: "sign-in" });
+  if (error) toast.error(error.message ?? "寄送驗證碼失敗");
+  return !error;
+}
+
+/** After signing in: refresh everything and go home. A code sign-in also suggests adding a passkey. */
+function useAfterSignIn() {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [pending, setPending] = useState(false);
-  const submit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    setPending(true);
-    const { error } = await signIn.email({ email: String(form.get("email")), password: String(form.get("password")) });
-    setPending(false);
-    if (error) {
-      return toast.error(error.code === "EMAIL_NOT_VERIFIED" ? "帳號尚未完成設定，請使用信箱中的連結設定密碼" : (error.message ?? "登入失敗"));
-    }
+  return async (withCode: boolean) => {
     qc.invalidateQueries();
     navigate("/");
+    if (!withCode || !passkeySupported()) return;
+    const { data } = await authClient.passkey.listUserPasskeys();
+    if (data?.length === 0) {
+      toast("下次想免收信登入嗎？", {
+        description: "新增通行金鑰後，可用指紋、臉部辨識或螢幕鎖登入。",
+        action: { label: "新增通行金鑰", onClick: () => navigate("/account") },
+        duration: 10_000,
+      });
+    }
   };
+}
+
+/** Second step of signing in or registering: the 6-digit code mailed to `email`. */
+function OtpForm({ email }: { email: string }) {
+  const afterSignIn = useAfterSignIn();
+  const [otp, setOtp] = useState("");
+  const [pending, setPending] = useState(false);
+  const [cooldown, setCooldown] = useState(RESEND_COOLDOWN);
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown(cooldown - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  const verify = async (code: string) => {
+    setPending(true);
+    const { error } = await signIn.emailOtp({ email, otp: code });
+    setPending(false);
+    if (error) {
+      setOtp("");
+      return toast.error((error.code && OTP_ERRORS[error.code]) ?? error.message ?? "登入失敗");
+    }
+    await afterSignIn(true);
+  };
+  const resend = async () => {
+    if (await sendCode(email)) {
+      setCooldown(RESEND_COOLDOWN);
+      toast.success("已重新寄送驗證碼");
+    }
+  };
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (otp.length === 6) verify(otp);
+      }}
+    >
+      <p className="text-sm leading-relaxed">
+        驗證碼已寄到 <span className="font-medium">{email}</span>，5 分鐘內有效。
+      </p>
+      <div className="space-y-1.5">
+        <Label htmlFor="otp">6 位數驗證碼</Label>
+        <Input
+          id="otp"
+          name="otp"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9]{6}"
+          maxLength={6}
+          autoFocus
+          required
+          className="text-center font-mono text-lg tracking-[0.5em]"
+          value={otp}
+          disabled={pending}
+          onChange={(e) => {
+            const code = e.target.value.replace(/\D/g, "").slice(0, 6);
+            setOtp(code);
+            if (code.length === 6) verify(code);
+          }}
+        />
+      </div>
+      <Button type="submit" className="w-full" disabled={pending || otp.length !== 6}>
+        登入
+      </Button>
+      <p className="text-center text-sm text-muted-foreground">
+        沒收到信？請檢查垃圾郵件，或{" "}
+        <button type="button" className="underline underline-offset-2 disabled:no-underline disabled:opacity-60" disabled={cooldown > 0} onClick={resend}>
+          {cooldown > 0 ? `${cooldown} 秒後可重新寄送` : "重新寄送"}
+        </button>
+      </p>
+    </form>
+  );
+}
+
+export function SignIn() {
+  const afterSignIn = useAfterSignIn();
+  const [pending, setPending] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+
+  // Passkey autofill (conditional UI): the browser offers saved passkeys in the email field's
+  // suggestions. Starting another passkey request (the button) aborts this one.
+  useEffect(() => {
+    if (!passkeySupported() || !PublicKeyCredential.isConditionalMediationAvailable) return;
+    PublicKeyCredential.isConditionalMediationAvailable().then(async (available) => {
+      if (!available) return;
+      const { error } = await signIn.passkey({ autoFill: true });
+      if (!error) await afterSignIn(false);
+    });
+  }, []);
+
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    // A bare student ID is accepted too.
+    const input = String(new FormData(e.currentTarget).get("email")).trim().toLowerCase();
+    const email = STUDENT_ID_RE.test(input) ? ntuEmail(input) : input;
+    setPending(true);
+    const sent = await sendCode(email);
+    setPending(false);
+    if (sent) setSentTo(email);
+  };
+  const withPasskey = async () => {
+    const { error } = await signIn.passkey();
+    if (error) {
+      if ("code" in error && error.code === "AUTH_CANCELLED") return;
+      return toast.error(error.message ?? "通行金鑰登入失敗");
+    }
+    await afterSignIn(false);
+  };
+
   return (
     <AuthCard
       title="登入 NTU FUN"
-      description="使用臺大信箱（學號@ntu.edu.tw）與密碼登入"
+      description={sentTo ? "輸入信箱收到的驗證碼" : "使用臺大信箱（學號@ntu.edu.tw）收取驗證碼，或使用通行金鑰登入"}
       footer={
-        <span>
-          還沒有帳號？<Link to="/sign-up" className="text-foreground underline">註冊</Link>
-        </span>
+        sentTo ? (
+          <button type="button" className="text-foreground underline" onClick={() => setSentTo(null)}>
+            改用其他信箱
+          </button>
+        ) : (
+          <span>
+            還沒有帳號？<Link to="/sign-up" className="text-foreground underline">註冊</Link>
+          </span>
+        )
       }
     >
-      <form className="space-y-4" onSubmit={submit}>
-        <Field id="email" label="Email" type="email" autoComplete="email" />
-        <Field id="password" label="密碼" type="password" autoComplete="current-password" />
-        <Button type="submit" className="w-full" disabled={pending}>
-          登入
-        </Button>
-        <p className="text-center text-sm">
-          <Link to="/forgot-password" className="text-muted-foreground underline underline-offset-2">
-            忘記密碼／沒收到設定密碼信？
-          </Link>
-        </p>
-      </form>
+      {sentTo ? (
+        <OtpForm email={sentTo} />
+      ) : (
+        <div className="space-y-4">
+          <form className="space-y-4" onSubmit={submit}>
+            <Field id="email" label="臺大信箱或學號" placeholder="b13705017@ntu.edu.tw" autoComplete="username webauthn" />
+            <Button type="submit" className="w-full" disabled={pending}>
+              寄送驗證碼
+            </Button>
+          </form>
+          {passkeySupported() && (
+            <>
+              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <span className="h-px flex-1 bg-border" />或<span className="h-px flex-1 bg-border" />
+              </div>
+              <Button type="button" variant="outline" className="w-full" onClick={withPasskey}>
+                <KeyRound />
+                使用通行金鑰登入
+              </Button>
+            </>
+          )}
+        </div>
+      )}
     </AuthCard>
   );
 }
@@ -92,6 +237,7 @@ export function SignUp() {
         lname: f.lname,
         displayName: f.displayName,
         telNo: f.telNo,
+        acceptTerms: f.acceptTerms === "on",
       });
       setSentTo(email);
     } catch (err) {
@@ -102,10 +248,9 @@ export function SignUp() {
   };
   if (sentTo) {
     return (
-      <AuthCard title="請到臺大信箱收信" description="最後一步：設定密碼" footer={<Link to="/sign-in" className="text-foreground underline">前往登入</Link>}>
-        <p className="text-sm leading-relaxed">
-          我們已寄出設定密碼的連結到 <span className="font-medium">{sentTo}</span>。點擊連結並設定密碼後即完成註冊，之後就能登入並領取學期點數。連結一小時內有效。
-        </p>
+      <AuthCard title="請到臺大信箱收信" description="最後一步：輸入驗證碼完成註冊" footer={<Link to="/sign-in" className="text-foreground underline">前往登入</Link>}>
+        <OtpForm email={sentTo} />
+        <p className="mt-4 text-xs text-muted-foreground">若這個學號先前已註冊，輸入驗證碼後會直接登入原本的帳號，個人資料不會變更。</p>
       </AuthCard>
     );
   }
@@ -126,79 +271,22 @@ export function SignUp() {
         </div>
         <div className="space-y-1.5">
           <Field id="studentId" label="學號" placeholder="b13705017" maxLength={9} />
-          <p className="text-xs text-muted-foreground">我們會寄送設定密碼的連結到「學號@ntu.edu.tw」，以確認你是本人。</p>
+          <p className="text-xs text-muted-foreground">我們會寄送驗證碼到「學號@ntu.edu.tw」，以確認你是本人。</p>
         </div>
         <Field id="displayName" label="顯示名稱" maxLength={50} autoComplete="nickname" />
         <Field id="telNo" label="電話" type="tel" maxLength={20} autoComplete="tel" />
+        <label className="flex items-start gap-2 text-sm leading-snug">
+          {/* required: the browser won't submit until it is checked (the server checks too) */}
+          <input type="checkbox" name="acceptTerms" required className="mt-0.5 size-4 shrink-0 accent-primary" />
+          <span>
+            我已閱讀並同意{" "}
+            <Link to="/terms" target="_blank" rel="noopener" className="font-medium text-foreground underline underline-offset-4">
+              服務條款
+            </Link>
+          </span>
+        </label>
         <Button type="submit" className="w-full" disabled={pending}>
           註冊
-        </Button>
-      </form>
-    </AuthCard>
-  );
-}
-
-/** Asks for a set-password link (forgot password, or the registration mail expired). */
-export function ForgotPassword() {
-  const [pending, setPending] = useState(false);
-  const [sent, setSent] = useState(false);
-  const submit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const email = String(new FormData(e.currentTarget).get("email")).trim();
-    setPending(true);
-    const { error } = await authClient.requestPasswordReset({ email, redirectTo: "/set-password" });
-    setPending(false);
-    if (error) return toast.error(error.message ?? "寄送失敗");
-    setSent(true);
-  };
-  return (
-    <AuthCard title="忘記密碼" description="輸入臺大信箱，我們會寄送設定密碼的連結" footer={<Link to="/sign-in" className="text-foreground underline">回到登入</Link>}>
-      {sent ? (
-        <p className="text-sm">若此信箱已註冊，設定密碼的連結已寄出，請到信箱查看（一小時內有效）。</p>
-      ) : (
-        <form className="space-y-4" onSubmit={submit}>
-          <Field id="email" label="Email" type="email" placeholder="b13705017@ntu.edu.tw" autoComplete="email" />
-          <Button type="submit" className="w-full" disabled={pending}>
-            寄送連結
-          </Button>
-        </form>
-      )}
-    </AuthCard>
-  );
-}
-
-/** Landing page of the mailed link (?token=…): sets the password, which also verifies the account. */
-export function SetPassword() {
-  const [params] = useSearchParams();
-  const navigate = useNavigate();
-  const token = params.get("token");
-  const [pending, setPending] = useState(false);
-  const submit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    const password = String(f.get("password"));
-    if (password !== String(f.get("confirm"))) return toast.error("兩次輸入的密碼不一致");
-    setPending(true);
-    const { error } = await authClient.resetPassword({ newPassword: password, token: token! });
-    setPending(false);
-    if (error) return toast.error(error.message ?? "設定失敗，連結可能已過期");
-    toast.success("密碼已設定，請登入");
-    navigate("/sign-in");
-  };
-  if (!token || params.get("error")) {
-    return (
-      <AuthCard title="連結無效或已過期" description="請重新申請設定密碼的連結" footer={<Link to="/forgot-password" className="text-foreground underline">重新寄送</Link>}>
-        <p className="text-sm text-muted-foreground">設定密碼的連結只能使用一次，且一小時內有效。</p>
-      </AuthCard>
-    );
-  }
-  return (
-    <AuthCard title="設定密碼" description="設定後即可用臺大信箱登入" footer={<Link to="/sign-in" className="text-foreground underline">回到登入</Link>}>
-      <form className="space-y-4" onSubmit={submit}>
-        <Field id="password" label="新密碼（至少 8 碼）" type="password" minLength={8} autoComplete="new-password" />
-        <Field id="confirm" label="再輸入一次" type="password" minLength={8} autoComplete="new-password" />
-        <Button type="submit" className="w-full" disabled={pending}>
-          設定密碼
         </Button>
       </form>
     </AuthCard>

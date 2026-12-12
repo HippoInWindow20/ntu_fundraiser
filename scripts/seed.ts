@@ -7,10 +7,11 @@
 // milestone status are therefore consistent with the donation rows. Output is deterministic
 // for a given --seed and reference date.
 //
-// Usage: npm run db:seed                 full dataset (~30k users, ~1M donations)
+// Usage: npm run db:seed                 full dataset (~70k users, ~3M donations since 110-1)
 //        npm run db:seed -- --small      quick dataset for development
-//        npm run db:seed -- --no-indexes leave out sql/002_indexes.sql (for before/after benchmarks)
-// Requires sql/001, 003 and 004 to be applied (npm run db:migrate -- --only 001,003,004). Existing data is replaced.
+//        npm run db:seed -- --no-indexes leave out the secondary indexes of sql/002 and 006 (for before/after benchmarks)
+// Requires sql/001, 003, 004, 005 and 007 to be applied (npm run db:migrate -- --only 001,003,004,005,007). Existing data is replaced.
+// The secondary indexes (002, then 006 which swaps one of them for BRIN) are rebuilt after loading.
 import { fakerZH_TW as faker } from "@faker-js/faker";
 import { readFileSync } from "node:fs";
 import { once } from "node:events";
@@ -18,7 +19,6 @@ import { finished } from "node:stream/promises";
 import path from "node:path";
 import pg from "pg";
 import { from as copyFrom } from "pg-copy-streams";
-import { hashPassword } from "../src/shared/password.ts";
 import { DATABASE_URL } from "./env.ts";
 import {
   COMMENTS, COMPETITIONS, DEPARTMENTS, FILL, POST_BODIES, POST_TITLES, REPLIES, REPORT_REASONS, TEMPLATES,
@@ -29,14 +29,13 @@ const args = process.argv.slice(2);
 const SMALL = args.includes("--small");
 const NO_INDEXES = args.includes("--no-indexes");
 const SEED = Number(args[args.indexOf("--seed") + 1]) || 115;
-const CFG = SMALL ? { users: 3000, fundraisers: 200 } : { users: 30000, fundraisers: 1500 };
+const CFG = SMALL ? { users: 6000, fundraisers: 550 } : { users: 70000, fundraisers: 4000 };
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 // Reference "now": start of today, Asia/Taipei.
 const NOW = Math.floor((Date.now() + 8 * HOUR) / DAY) * DAY - 8 * HOUR;
-const LAUNCH = Date.parse("2025-02-10T00:00:00+08:00");
-const DEMO_PASSWORD = "password123";
+const LAUNCH = Date.parse("2021-09-15T00:00:00+08:00");
 
 // ---------------------------------------------------------------------------
 // Deterministic randomness
@@ -78,7 +77,16 @@ const fill = (s: string, vars: Record<string, string>) =>
 // Semesters (academic year, ROC calendar)
 // ---------------------------------------------------------------------------
 interface Semester { key: string; ay: number; start: number; end: number }
+// The platform has run since 110-1, so the donation history spans 11 semesters (the report's
+// large-data requirement); class start and end dates follow NTU's calendars.
 const SEMESTERS: Semester[] = [
+  { key: "110-1", ay: 110, start: Date.parse("2021-09-22T10:00:00+08:00"), end: Date.parse("2022-01-16T23:00:00+08:00") },
+  { key: "110-2", ay: 110, start: Date.parse("2022-02-14T10:00:00+08:00"), end: Date.parse("2022-06-19T23:00:00+08:00") },
+  { key: "111-1", ay: 111, start: Date.parse("2022-09-05T10:00:00+08:00"), end: Date.parse("2023-01-08T23:00:00+08:00") },
+  { key: "111-2", ay: 111, start: Date.parse("2023-02-13T10:00:00+08:00"), end: Date.parse("2023-06-18T23:00:00+08:00") },
+  { key: "112-1", ay: 112, start: Date.parse("2023-09-04T10:00:00+08:00"), end: Date.parse("2024-01-07T23:00:00+08:00") },
+  { key: "112-2", ay: 112, start: Date.parse("2024-02-19T10:00:00+08:00"), end: Date.parse("2024-06-23T23:00:00+08:00") },
+  { key: "113-1", ay: 113, start: Date.parse("2024-09-02T10:00:00+08:00"), end: Date.parse("2025-01-05T23:00:00+08:00") },
   { key: "113-2", ay: 113, start: Date.parse("2025-02-17T10:00:00+08:00"), end: Date.parse("2025-06-29T23:00:00+08:00") },
   { key: "114-1", ay: 114, start: Date.parse("2025-09-08T10:00:00+08:00"), end: Date.parse("2026-01-18T23:00:00+08:00") },
   { key: "114-2", ay: 114, start: Date.parse("2026-02-23T10:00:00+08:00"), end: Date.parse("2026-06-28T23:00:00+08:00") },
@@ -107,9 +115,9 @@ interface User {
 }
 
 const DEGREES = [
-  { letter: "b", weight: 70, years: 4, entries: [110, 111, 112, 113, 114, 115] },
-  { letter: "r", weight: 25, years: 2, entries: [113, 114, 115] },
-  { letter: "d", weight: 5, years: 5, entries: [110, 111, 112, 113, 114, 115] },
+  { letter: "b", weight: 70, years: 4, entries: [107, 108, 109, 110, 111, 112, 113, 114, 115] },
+  { letter: "r", weight: 25, years: 2, entries: [109, 110, 111, 112, 113, 114, 115] },
+  { letter: "d", weight: 5, years: 5, entries: [106, 107, 108, 109, 110, 111, 112, 113, 114, 115] },
 ] as const;
 const seqByPrefix = new Map<string, number>();
 const users: User[] = [];
@@ -145,7 +153,7 @@ while (users.length < CFG.users) {
   const semesters = SEMESTERS.filter((s) => entry <= s.ay && s.ay < entry + degree.years);
   if (semesters.length === 0) continue;
   const [dept] = pick(DEPARTMENTS);
-  const prefix = `${degree.letter}${entry % 100}${dept}`;
+  const prefix = `${degree.letter}${String(entry % 100).padStart(2, "0")}${dept}`;
   const seq = (seqByPrefix.get(prefix) ?? 0) + 1;
   if (seq > 999) continue;
   seqByPrefix.set(prefix, seq);
@@ -285,7 +293,7 @@ interface Topup { userId: number; amount: number; createdAt: number; status: "S"
 const topups: Topup[] = [];
 const AMOUNTS = [[10, 25], [20, 20], [30, 10], [50, 20], [100, 15], [200, 6], [500, 3], [1000, 1]] as const;
 
-const donationCap = SMALL ? 400_000 : 3_000_000;
+const donationCap = SMALL ? 1_000_000 : 6_000_000;
 const dUser = new Int32Array(donationCap);
 const dFund = new Int32Array(donationCap);
 const dAmount = new Int32Array(donationCap);
@@ -306,7 +314,7 @@ for (const u of users) {
         events.push({ t, purchase });
       }
     }
-    for (let k = u.activity === 0 ? 0 : poisson(u.activity * 14); k > 0; k--) {
+    for (let k = u.activity === 0 ? 0 : poisson(u.activity * 17); k > 0; k--) {
       events.push({ t: between(sem.start + HOUR, sem.end), amount: weighted(AMOUNTS) });
     }
     events.sort((a, b) => a.t - b.t);
@@ -317,7 +325,8 @@ for (const u of users) {
       }
       if (u.balance < 10) continue;
       const f = pickActiveFundraiser(e.t);
-      if (!f || f.createdAt > e.t || nDonations >= donationCap) continue;
+      // Fundraisers are bucketed by day, so check the exact window too (its last day ends at endsAt).
+      if (!f || f.createdAt > e.t || f.endsAt <= e.t || nDonations >= donationCap) continue;
       const amount = Math.min(e.amount!, u.balance);
       u.balance -= amount;
       f.raised += amount;
@@ -491,29 +500,27 @@ async function copy(client: pg.Client, table: string, columns: string[], rows: I
 
 const client = new pg.Client({ connectionString: DATABASE_URL });
 await client.connect();
-const exists = await client.query("SELECT to_regclass('public.users') IS NOT NULL AND to_regclass('public.fundraiser_tag') IS NOT NULL AS t");
+const exists = await client.query("SELECT to_regclass('public.users') IS NOT NULL AND to_regclass('public.fundraiser_tag') IS NOT NULL AND to_regclass('public.donation_daily') IS NOT NULL AND to_regclass('public.admin_log') IS NOT NULL AS t");
 if (!exists.rows[0].t) {
-  console.error("schema missing: run `npm run db:migrate -- --only 001,003,004` first");
+  console.error("schema missing: run `npm run db:migrate -- --only 001,003,004,005,007` first");
   process.exit(1);
 }
 
-const indexSql = readFileSync(path.resolve(import.meta.dirname, "../sql/002_indexes.sql"), "utf8");
+const INDEX_MIGRATIONS = ["002_indexes.sql", "006_donation_created_brin.sql"];
+const indexSql = INDEX_MIGRATIONS.map((f) => readFileSync(path.resolve(import.meta.dirname, "../sql", f), "utf8")).join("\n");
 const secondaryIndexes = [...indexSql.matchAll(/CREATE INDEX IF NOT EXISTS (\w+)/g)].map((m) => m[1]!);
-const passwordHash = await hashPassword(DEMO_PASSWORD);
 
 console.log("loading…");
 await client.query("BEGIN");
 await client.query(`TRUNCATE users, session, account, verification, fundraiser, fundraiser_image, fundraiser_tag, fundraiser_staff, milestone, tier,
-                    post, comment_fundraiser, comment_post, report, topup, transaction_event, donation RESTART IDENTITY CASCADE`);
+                    post, comment_fundraiser, comment_post, report, topup, transaction_event, donation, donation_daily RESTART IDENTITY CASCADE`);
 // Load without secondary indexes (faster); they are recreated at the end unless --no-indexes.
 for (const name of secondaryIndexes) await client.query(`DROP INDEX IF EXISTS ${name}`);
-await client.query("DELETE FROM schema_migrations WHERE name = '002_indexes.sql'");
+await client.query("DELETE FROM schema_migrations WHERE name = ANY($1)", [INDEX_MIGRATIONS]);
 
 await copy(client, "users",
   ["id", "student_id", "fname", "lname", "display_name", "email", "email_verified", "tel_no", "pfp_url", "account_balance", "role", "status", "created_at", "updated_at"],
   users.map((u) => [u.id, u.studentId, u.fname, u.lname, u.displayName.slice(0, 50), u.email, true, u.tel, u.pfp, u.balance, u.role, "A", iso(u.createdAt), iso(u.createdAt)]));
-await copy(client, "account", ["user_id", "account_id", "provider_id", "password", "created_at", "updated_at"],
-  users.map((u) => [u.id, String(u.id), "credential", passwordHash, iso(u.createdAt), iso(u.createdAt)]));
 await copy(client, "fundraiser", ["fundraiser_id", "title", "description", "created_by", "created_at", "ends_at", "amount_raised", "status"],
   fundraisers.map((f) => [f.id, f.title, f.description, f.createdBy, iso(f.createdAt), iso(f.endsAt), f.raised, f.status]));
 await copy(client, "fundraiser_image", ["fundraiser_id", "seq_no", "url"],
@@ -564,15 +571,17 @@ await client.query("COMMIT");
 if (!NO_INDEXES) {
   const started = Date.now();
   await client.query(indexSql);
-  await client.query("INSERT INTO schema_migrations (name) VALUES ('002_indexes.sql') ON CONFLICT DO NOTHING");
+  await client.query("INSERT INTO schema_migrations (name) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING", [INDEX_MIGRATIONS]);
   console.log(`secondary indexes created in ${Date.now() - started} ms`);
 } else {
   console.log("secondary indexes skipped (--no-indexes); create them later with `npm run db:migrate`");
 }
+// The rollup the daily cron maintains, built for every complete day.
+await client.query(readFileSync(path.resolve(import.meta.dirname, "../sql/rollup/donation_daily_refresh.sql"), "utf8"));
 await client.query("ANALYZE");
 await client.end();
 
-console.log(`\ndone. Demo accounts (password: ${DEMO_PASSWORD}):
+console.log(`\ndone. Demo accounts (sign in with the 6-digit code, printed in the Worker log when Gmail is not configured):
   admin@ntufun.tw        platform admin
   organizer@ntu.edu.tw   runs ${fundraisers.filter((f) => f.staff.some((s) => s.userId === demoOrganizer.id)).length} fundraisers
   supporter@ntu.edu.tw   balance ${demoSupporter.balance}

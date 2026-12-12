@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, CheckCircle2, Flag, Gift, Settings, Trophy, Users } from "lucide-react";
+import { CalendarClock, CheckCircle2, Flag, Gift, Mail, Settings, Trophy, Users } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -75,11 +75,11 @@ export function FundraiserPage() {
           <Gallery images={f.images.map((i) => i.url)} title={f.title} />
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight">{f.title}</h1>
+              <h1 className="text-2xl font-bold">{f.title}</h1>
               {ended && <Badge variant="secondary">已結束</Badge>}
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              由 <span className="font-medium text-foreground">{f.created_by}</span> 發起 · {date(f.created_at)}
+              由 <span className="font-medium text-foreground">{f.created_by}</span> 於 {date(f.created_at)} 發起
             </p>
             {f.tags.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
@@ -145,6 +145,7 @@ export function FundraiserPage() {
               )}
             </CardContent>
           </Card>
+          <ContactCard createdBy={f.created_by} contacts={f.contacts} />
           {/* Any signed-in user may report, except the fundraiser's own team (server rule). */}
           {!f.me?.role && <ReportButton fundraiserId={f.fundraiser_id} signedIn={!!me} />}
         </div>
@@ -329,6 +330,37 @@ function DonateDialog({ fundraiser, balance, disabled }: { fundraiser: Fundraise
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** The fundraiser's contact: the name it was created under, and the name and email of each 負責人. */
+function ContactCard({ createdBy, contacts }: { createdBy: string; contacts: FundraiserDetail["contacts"] }) {
+  return (
+    <Card className="gap-3 py-5">
+      <CardHeader className="px-5">
+        <CardTitle className="text-base">聯絡發起人</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3 px-5 text-sm">
+        <p className="font-medium">{createdBy}</p>
+        {!contacts && (
+          <p className="text-muted-foreground">
+            <Link to="/sign-in" className="font-medium text-foreground underline underline-offset-4">
+              登入
+            </Link>
+            後即可查看負責人的聯絡方式
+          </p>
+        )}
+        {contacts?.map((c) => (
+          <div key={c.email} className="space-y-0.5">
+            <p className="text-muted-foreground">負責人：{c.display_name}</p>
+            <a href={`mailto:${c.email}`} className="flex items-center gap-1.5 break-all text-primary underline-offset-4 hover:underline">
+              <Mail className="size-4 shrink-0" />
+              {c.email}
+            </a>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   );
 }
 

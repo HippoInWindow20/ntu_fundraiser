@@ -38,7 +38,7 @@ export function SignInRequired() {
 export function PageTitle({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-bold tracking-tight">{children}</h1>
+      <h1 className="text-2xl font-bold">{children}</h1>
       {actions}
     </div>
   );

@@ -2,7 +2,7 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../types";
-import { fail, idParam, requireStaff, requireUser, requireVisibleFundraiser, staffRole } from "../util";
+import { fail, idParam, isAdminOverride, logAdminAction, requireStaff, requireUser, requireVisibleFundraiser, staffRole } from "../util";
 import { lockFundraiser, requireSupporterOrStaff } from "./fundraisers";
 import { withTx } from "../db";
 
@@ -23,7 +23,7 @@ type CommentKind = keyof typeof COMMENT;
 const commentSelect = (kind: CommentKind) => `
   SELECT c.comment_id, c.user_id, c.title,
          CASE WHEN c.status = 'A' THEN c.content ELSE NULL END AS content,
-         c.created_at, c.reply_to, c.status, c.last_modified_at, u.display_name
+         c.created_at, c.reply_to, c.status, c.last_modified_at, u.display_name, u.pfp_url
   FROM ${COMMENT[kind].table} c JOIN users u ON u.id = c.user_id
   WHERE c.${COMMENT[kind].parent} = $1
   ORDER BY c.created_at`;
@@ -63,6 +63,9 @@ export const fundraiserPosts = new Hono<AppEnv>()
         "INSERT INTO post (fundraiser_id, creator_id, title, content) VALUES ($1, $2, $3, $4) RETURNING post_id",
         [id, user.id, title, content],
       );
+      if (await isAdminOverride(c, db, id)) {
+        await logAdminAction(db, user.id, { action: "post.create", targetType: "post", targetId: rows[0]!.post_id, detail: { fundraiser_id: id, title } });
+      }
       return rows[0]!.post_id;
     });
     return c.json({ postId }, 201);
@@ -107,13 +110,17 @@ export const posts = new Hono<AppEnv>()
     const rows = await withTx(c, async (db) => {
       const fundraiserId = await fundraiserOfPost(c, id);
       await lockFundraiser(db, fundraiserId);
-      await requireStaff(c, fundraiserId);
-      return (await db.query(
+      const user = await requireStaff(c, fundraiserId);
+      const updated = (await db.query(
       `UPDATE post SET title = $2, content = $3, last_modified_at = now()
        WHERE post_id = $1 AND status = 'A' AND date_trunc('milliseconds', last_modified_at) = date_trunc('milliseconds', $4::timestamptz)
        RETURNING last_modified_at`,
         [id, title, content, lastModifiedAt],
       )).rows;
+      if (updated[0] && (await isAdminOverride(c, db, fundraiserId))) {
+        await logAdminAction(db, user.id, { action: "post.update", targetType: "post", targetId: id, detail: { fundraiser_id: fundraiserId, title } });
+      }
+      return updated;
     });
     if (!rows[0]) return fail(409, "貼文已被其他人修改，請重新載入後再編輯");
     return c.json({ lastModifiedAt: rows[0].last_modified_at });
@@ -123,8 +130,14 @@ export const posts = new Hono<AppEnv>()
     await withTx(c, async (db) => {
       const fundraiserId = await fundraiserOfPost(c, id);
       await lockFundraiser(db, fundraiserId);
-      await requireStaff(c, fundraiserId);
-      await db.query("UPDATE post SET status = 'D', last_modified_at = now() WHERE post_id = $1", [id]);
+      const user = await requireStaff(c, fundraiserId);
+      const { rowCount } = await db.query(
+        "UPDATE post SET status = 'D', last_modified_at = now() WHERE post_id = $1 AND status <> 'D'",
+        [id],
+      );
+      if (rowCount && (await isAdminOverride(c, db, fundraiserId))) {
+        await logAdminAction(db, user.id, { action: "post.delete", targetType: "post", targetId: id, detail: { fundraiser_id: fundraiserId } });
+      }
     });
     return c.json({ ok: true });
   })
@@ -169,9 +182,23 @@ export const posts = new Hono<AppEnv>()
         [id],
       );
       const row = rows[0] ?? fail(404, "找不到留言");
-      const allowed = row.user_id === user.id || user.role === "admin" || (await staffRole(db, user.id, row.fundraiser_id));
-      if (!allowed) fail(403, "沒有刪除此留言的權限");
-      await db.query(`UPDATE ${COMMENT[kind].table} SET status = 'D', last_modified_at = now() WHERE comment_id = $1`, [id]);
+      const ownOrStaff = row.user_id === user.id || !!(await staffRole(db, user.id, row.fundraiser_id));
+      if (!ownOrStaff && user.role !== "admin") fail(403, "沒有刪除此留言的權限");
+      await withTx(c, async (tx) => {
+        const { rowCount } = await tx.query(
+          `UPDATE ${COMMENT[kind].table} SET status = 'D', last_modified_at = now() WHERE comment_id = $1 AND status <> 'D'`,
+          [id],
+        );
+        // Deleting someone else's comment on a fundraiser they don't belong to is an admin operation.
+        if (rowCount && !ownOrStaff) {
+          await logAdminAction(tx, user.id, {
+            action: "comment.delete",
+            targetType: COMMENT[kind].table as "comment_fundraiser" | "comment_post",
+            targetId: id,
+            detail: { fundraiser_id: row.fundraiser_id, author_id: row.user_id },
+          });
+        }
+      });
       return c.json({ ok: true });
     },
   );

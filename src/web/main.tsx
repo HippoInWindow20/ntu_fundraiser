@@ -2,7 +2,7 @@ import "./index.css";
 import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { createBrowserRouter, RouterProvider } from "react-router";
+import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -16,8 +16,9 @@ import { Wallet } from "@/pages/Wallet";
 import { MyDonations } from "@/pages/MyDonations";
 import { MyFundraisers } from "@/pages/MyFundraisers";
 import { Account } from "@/pages/Account";
-import { ForgotPassword, SetPassword, SignIn, SignUp } from "@/pages/Auth";
+import { SignIn, SignUp } from "@/pages/Auth";
 import { NotFound } from "@/pages/NotFound";
+import { Terms } from "@/pages/Terms";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 5_000 } },
@@ -40,10 +41,12 @@ const router = createBrowserRouter([
       { path: "/account", element: <Account /> },
       { path: "/sign-in", element: <SignIn /> },
       { path: "/sign-up", element: <SignUp /> },
-      { path: "/forgot-password", element: <ForgotPassword /> },
-      { path: "/set-password", element: <SetPassword /> },
+      // Passwords are gone; links in older set-password mails land on sign-in.
+      { path: "/forgot-password", element: <Navigate to="/sign-in" replace /> },
+      { path: "/set-password", element: <Navigate to="/sign-in" replace /> },
       // Recharts is only needed here, so the admin dashboard is split into its own chunk.
       { path: "/admin", lazy: () => import("@/pages/admin/Admin").then((m) => ({ Component: m.Admin })) },
+      { path: "/terms", element: <Terms /> },
       { path: "*", element: <NotFound /> },
     ],
   },

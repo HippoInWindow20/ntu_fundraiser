@@ -5,7 +5,18 @@ import { z } from "zod";
 import { withTx } from "../db";
 import { IMAGE_URL_RE, MAX_TAGS, normalizeTag, splitTags, TAG_MAX_LENGTH, TAG_SEPARATOR_RE } from "../../shared/validation";
 import type { AppEnv } from "../types";
-import { browserSession, fail, idParam, logEvent, requireStaff, requireUser, requireVisibleFundraiser, staffRole } from "../util";
+import {
+  browserSession,
+  fail,
+  idParam,
+  isAdminOverride,
+  logAdminAction,
+  logEvent,
+  requireStaff,
+  requireUser,
+  requireVisibleFundraiser,
+  staffRole,
+} from "../util";
 
 const imageList = z.array(z.string().regex(IMAGE_URL_RE)).max(20);
 const milestoneList = z
@@ -63,8 +74,10 @@ const SORT_SQL = {
   popular: "COALESCE(r.recent_donations, 0) DESC",
 } as const;
 
-// Aggregating recent donations once and joining is ~2x faster than a correlated subquery per
-// fundraiser with indexes, and ~100x faster without them (docs/benchmark.md).
+// Aggregating recent donations once and joining is ~100x faster than a correlated subquery per
+// fundraiser without indexes and still a bit faster with them. Reading complete days from the
+// donation_daily rollup instead was measured too and gained nothing: 30 days are a small slice
+// of donation that the index already finds (docs/benchmark.md).
 const POPULAR_JOIN = `LEFT JOIN (
     SELECT fundraiser_id, COUNT(*) AS recent_donations FROM donation
     WHERE status = 'S' AND created_at > now() - interval '30 days'
@@ -203,7 +216,7 @@ export const fundraisers = new Hono<AppEnv>()
       db.query("SELECT seq_no, name, description, goal_amt, status FROM milestone WHERE fundraiser_id = $1 ORDER BY seq_no", [id]),
       db.query("SELECT seq_no, name, description, min_amount FROM tier WHERE fundraiser_id = $1 ORDER BY seq_no", [id]),
       db.query(
-        `SELECT s.user_id, s.role, u.display_name, u.student_id FROM fundraiser_staff s JOIN users u ON u.id = s.user_id
+        `SELECT s.user_id, s.role, u.display_name, u.student_id, u.email, u.status FROM fundraiser_staff s JOIN users u ON u.id = s.user_id
          WHERE s.fundraiser_id = $1 ORDER BY s.role, u.display_name`,
         [id],
       ),
@@ -240,7 +253,12 @@ export const fundraisers = new Hono<AppEnv>()
       tags: tags.rows.map((t) => t.tag),
       milestones: milestones.rows,
       tiers: tiers.rows,
-      staff: canManage ? staff.rows : staff.rows.map(({ student_id: _, ...s }) => s),
+      staff: staff.rows.map(({ student_id, email: _e, status: _s, ...s }) => (canManage ? { ...s, student_id } : s)),
+      // Contact for the fundraiser, for signed-in users only: its active 負責人 (the creator is one of
+      // them; rows carry no order). null when signed out, so emails never reach anonymous visitors.
+      contacts: user
+        ? staff.rows.filter((s) => s.role === "admin" && s.status === "A").map((s) => ({ display_name: s.display_name, email: s.email }))
+        : null,
       me: user ? { totalDonated: myTotal, tier: myTier, role: myRole } : null,
     });
   })
@@ -253,7 +271,9 @@ export const fundraisers = new Hono<AppEnv>()
       const body = c.req.valid("json");
       await withTx(c, async (db) => {
         await lockFundraiser(db, id);
-        await requireStaff(c, id, "admin"); // under the lock: a concurrent removal is seen first
+        const user = await requireStaff(c, id, "admin"); // under the lock: a concurrent removal is seen first
+        const override = await isAdminOverride(c, db, id, "admin");
+        const { rows: beforeRows } = await db.query<{ status: string }>("SELECT status FROM fundraiser WHERE fundraiser_id = $1", [id]);
         if (body.status === "A") {
           // Reopening needs a deadline in the future; otherwise the fundraiser stays unreachable
           // (listing and donating require ends_at > now()) and the cron closes it again.
@@ -276,6 +296,18 @@ export const fundraisers = new Hono<AppEnv>()
         if (body.milestones) await replaceMilestones(db, id, body.milestones);
         if (body.tiers) await replaceTiers(db, id, body.tiers);
         if (body.tags) await replaceTags(db, id, body.tags);
+        if (override) {
+          const { status, ...fields } = body;
+          await logAdminAction(db, user.id, {
+            action: status ? "fundraiser.status" : "fundraiser.update",
+            targetType: "fundraiser",
+            targetId: id,
+            detail: {
+              ...(status ? { from: beforeRows[0]?.status, to: status } : {}),
+              fields: Object.keys(fields).filter((k) => fields[k as keyof typeof fields] !== undefined),
+            },
+          });
+        }
       });
       return c.json({ ok: true });
     },
@@ -298,13 +330,23 @@ export const fundraisers = new Hono<AppEnv>()
         const target = rows[0] ?? fail(404, "找不到此使用者（請輸入 Email 或學號）");
         await lockFundraiser(db, id);
         // Checked under the lock, so a concurrent removal of this admin is seen before acting.
-        await requireStaff(c, id, "admin");
+        const user = await requireStaff(c, id, "admin");
+        const override = await isAdminOverride(c, db, id, "admin");
+        const previous = await staffRole(db, target.id, id);
         await db.query(
           `INSERT INTO fundraiser_staff (user_id, fundraiser_id, role) VALUES ($1, $2, $3)
            ON CONFLICT (user_id, fundraiser_id) DO UPDATE SET role = EXCLUDED.role`,
           [target.id, id, role],
         );
         await requireAnAdmin(db, id); // e.g. the only admin demoting themselves
+        if (override) {
+          await logAdminAction(db, user.id, {
+            action: previous ? "staff.role" : "staff.add",
+            targetType: "fundraiser",
+            targetId: id,
+            detail: { user_id: target.id, ...(previous ? { from: previous, to: role } : { role }) },
+          });
+        }
       });
       return c.json({ ok: true });
     },
@@ -317,13 +359,19 @@ export const fundraisers = new Hono<AppEnv>()
     const { role } = c.req.valid("json");
     await withTx(c, async (db) => {
       await lockFundraiser(db, id);
-      await requireStaff(c, id, "admin"); // under the lock, like adding and removing members
-      const { rowCount } = await db.query(
-        "UPDATE fundraiser_staff SET role = $3 WHERE fundraiser_id = $1 AND user_id = $2",
-        [id, userId, role],
-      );
-      if (!rowCount) fail(404, "此使用者不是團隊成員");
+      const user = await requireStaff(c, id, "admin"); // under the lock, like adding and removing members
+      const override = await isAdminOverride(c, db, id, "admin");
+      const previous = (await staffRole(db, userId, id)) ?? fail(404, "此使用者不是團隊成員");
+      await db.query("UPDATE fundraiser_staff SET role = $3 WHERE fundraiser_id = $1 AND user_id = $2", [id, userId, role]);
       await requireAnAdmin(db, id); // e.g. the only admin demoting themselves
+      if (override) {
+        await logAdminAction(db, user.id, {
+          action: "staff.role",
+          targetType: "fundraiser",
+          targetId: id,
+          detail: { user_id: userId, from: previous, to: role },
+        });
+      }
     });
     return c.json({ ok: true });
   })
@@ -333,9 +381,19 @@ export const fundraisers = new Hono<AppEnv>()
     const userId = idParam(c, "userId");
     await withTx(c, async (db) => {
       await lockFundraiser(db, id);
-      await requireStaff(c, id, "admin");
+      const user = await requireStaff(c, id, "admin");
+      const override = await isAdminOverride(c, db, id, "admin");
+      const previous = await staffRole(db, userId, id);
       await db.query("DELETE FROM fundraiser_staff WHERE fundraiser_id = $1 AND user_id = $2", [id, userId]);
       await requireAnAdmin(db, id);
+      if (override && previous) {
+        await logAdminAction(db, user.id, {
+          action: "staff.remove",
+          targetType: "fundraiser",
+          targetId: id,
+          detail: { user_id: userId, role: previous },
+        });
+      }
     });
     return c.json({ ok: true });
   })

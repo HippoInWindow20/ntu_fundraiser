@@ -6,9 +6,9 @@ BETTER_AUTH_URL=http://localhost:5173
 PAYUNI_MER_ID=S01234567
 PAYUNI_HASH_KEY=12345678901234567890123456789012
 PAYUNI_HASH_IV=1234567890123456
-# Optional: send set-password emails through Gmail SMTP with an app password
+# Optional: send sign-in codes through Gmail SMTP with an app password
 # (Google account → Security → 2-Step Verification on → App passwords). Leave GMAIL_USER or
-# GMAIL_APP_PASSWORD empty to print the links to the `npm run dev` console instead.
+# GMAIL_APP_PASSWORD empty to print the codes to the `npm run dev` console instead.
 GMAIL_USER=
 GMAIL_APP_PASSWORD=
 MAIL_FROM_NAME=NTU FUN

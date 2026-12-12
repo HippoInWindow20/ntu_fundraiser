@@ -33,7 +33,7 @@ export function PostPage() {
         <ArrowLeft className="size-4" /> {p.fundraiser_title}
       </Link>
       <header>
-        <h1 className="text-2xl font-bold tracking-tight">{p.title}</h1>
+        <h1 className="text-2xl font-bold">{p.title}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           {p.creator_name} · {dateTime(p.created_at)}
           {p.last_modified_at !== p.created_at && `（編輯於 ${dateTime(p.last_modified_at)}）`}

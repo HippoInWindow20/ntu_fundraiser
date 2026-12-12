@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { logger } from "hono/logger";
 import { Client } from "pg";
+import donationDailyRefresh from "../../sql/rollup/donation_daily_refresh.sql?raw";
 import { authMiddleware } from "./auth";
 import { dbMiddleware } from "./db";
 import { admin } from "./routes/admin";
@@ -12,7 +13,7 @@ import { fundraiserPosts, posts } from "./routes/posts";
 import { register } from "./routes/register";
 import { payuni, wallet } from "./routes/wallet";
 import type { AppEnv } from "./types";
-import { eventSink } from "./util";
+import { eventSink, logAdminAction } from "./util";
 
 export { EventSink } from "./event-sink";
 
@@ -25,9 +26,23 @@ const NO_AUTH = ["/api/payuni/", "/api/images/"];
 app.use(dbMiddleware);
 app.use("*", async (c, next) => (NO_AUTH.some((p) => c.req.path.startsWith(p)) ? next() : authMiddleware(c, next)));
 
-// Accounts are created through /api/register only (no self-chosen password before the NTU
-// mailbox is proven), so better-auth's own sign-up endpoint is closed.
+// Accounts are created through /api/register only (it checks the student ID and the terms), so
+// better-auth's own sign-up endpoint is closed.
 app.post("/auth/sign-up/*", (c) => c.json({ error: "Not found" }, 404));
+// Of the email-otp plugin only sign-in codes are used (POST /auth/sign-in/email-otp signs in).
+// The rest would reset passwords or change the email, which is bound to the student ID.
+app.all("/auth/forget-password/email-otp", (c) => c.json({ error: "Not found" }, 404));
+app.all("/auth/email-otp/:action", async (c) => {
+  if (c.req.param("action") !== "send-verification-otp") return c.json({ error: "Not found" }, 404);
+  const { type } = await c.req.raw.clone().json<{ type?: string }>().catch(() => ({ type: undefined }));
+  if (type !== "sign-in") return c.json({ error: "Not found" }, 404);
+  const auth = c.var.auth;
+  auth.mail.failed = false;
+  const res = await auth.handler(c.req.raw);
+  // better-auth swallows mail errors and answers success; say so instead of leaving the user waiting
+  // (in better-auth's error shape, which the auth client reads).
+  return auth.mail.failed ? c.json({ message: "寄送驗證碼失敗，請稍後再試" }, 502) : res;
+});
 // Profile edits go through PATCH /api/me (validated, and student_id is never editable).
 app.post("/auth/update-user", (c) => c.json({ error: "Not found" }, 404));
 // Of the admin plugin's endpoints only banning is used; the rest (hard delete, role changes,
@@ -35,13 +50,28 @@ app.post("/auth/update-user", (c) => c.json({ error: "Not found" }, 404));
 app.all("/auth/admin/:action", async (c, next) => {
   const action = c.req.param("action");
   if (action !== "ban-user" && action !== "unban-user") return c.json({ error: "Not found" }, 404);
+  const { userId, banReason } = await c.req.raw
+    .clone()
+    .json<{ userId?: string | number; banReason?: string }>()
+    .catch(() => ({ userId: undefined, banReason: undefined }));
+  const db = await c.var.db();
   if (action === "ban-user") {
-    const { userId } = await c.req.raw.clone().json<{ userId?: string | number }>().catch(() => ({ userId: undefined }));
-    const db = await c.var.db();
     const { rows } = await db.query<{ role: string }>("SELECT role FROM users WHERE id = $1", [Number(userId)]);
     if (rows[0]?.role === "admin") return c.json({ error: "不能停權平台管理員" }, 403);
   }
   await next();
+  // better-auth commits the ban in its own transaction, so it is logged right after it succeeds.
+  if (c.res.ok) {
+    const session = await c.var.auth.api.getSession({ headers: c.req.raw.headers });
+    if (session) {
+      await logAdminAction(db, Number(session.user.id), {
+        action: action === "ban-user" ? "user.ban" : "user.unban",
+        targetType: "user",
+        targetId: Number(userId),
+        detail: action === "ban-user" ? { reason: banReason ?? null } : {},
+      });
+    }
+  }
 });
 app.on(["GET", "POST"], "/auth/*", (c) => c.var.auth.handler(c.req.raw));
 
@@ -69,13 +99,15 @@ export type AppType = typeof routes;
 export default {
   fetch: app.fetch,
 
-  /** Daily: close fundraisers past their end date, and roll up recent MongoDB events. */
+  /** Daily: close fundraisers past their end date, roll up donations per day, and roll up recent MongoDB events. */
   async scheduled(_controller, env, ctx) {
     const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();
     try {
       const { rowCount } = await client.query("UPDATE fundraiser SET status = 'C' WHERE status = 'A' AND ends_at <= now()");
       console.log(`closed ${rowCount} ended fundraisers`);
+      const rollup = await client.query(donationDailyRefresh);
+      console.log(`donation_daily: ${rollup.rowCount} (day, fundraiser) rows refreshed`);
     } finally {
       ctx.waitUntil(client.end());
     }
