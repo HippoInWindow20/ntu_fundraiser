@@ -1,13 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { Loader2, Upload } from "lucide-react";
+import { useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Loading, PageTitle, SignInRequired } from "@/components/States";
+import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { del, patch } from "@/lib/api";
+import { del, patch, uploadImage } from "@/lib/api";
 import { authClient, signOut } from "@/lib/auth-client";
 import { useMe } from "@/lib/hooks";
 
@@ -16,6 +18,13 @@ export function Account() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [pw, setPw] = useState({ current: "", next: "" });
+  // undefined: not changed here yet, so the saved avatar shows.
+  const [pfpUrl, setPfpUrl] = useState<string | null>();
+  const pfpInput = useRef<HTMLInputElement>(null);
+  const uploadPfp = useMutation({
+    mutationFn: (file: File) => uploadImage(file, 256),
+    onSuccess: (url) => setPfpUrl(url),
+  });
 
   const save = useMutation({
     mutationFn: (v: Record<string, string | null>) => patch("/me", v),
@@ -47,10 +56,11 @@ export function Account() {
   if (isPending) return <Loading />;
   if (!me) return <SignInRequired />;
 
+  const pfp = pfpUrl === undefined ? me.pfp_url : pfpUrl;
   const submitProfile = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-    save.mutate({ displayName: f.displayName!, fname: f.fname!, lname: f.lname!, telNo: f.telNo!, pfpUrl: f.pfpUrl?.trim() || null });
+    save.mutate({ displayName: f.displayName!, fname: f.fname!, lname: f.lname!, telNo: f.telNo!, pfpUrl: pfp });
   };
 
   return (
@@ -65,14 +75,41 @@ export function Account() {
         </CardHeader>
         <CardContent>
           <form className="space-y-4" onSubmit={submitProfile}>
+            <div className="flex items-center gap-4">
+              <UserAvatar name={me.display_name} src={pfp} className="size-16" />
+              <div className="space-y-1.5">
+                <div className="flex gap-2">
+                  <Button type="button" variant="outline" size="sm" disabled={uploadPfp.isPending} onClick={() => pfpInput.current?.click()}>
+                    {uploadPfp.isPending ? <Loader2 className="animate-spin" /> : <Upload />}
+                    上傳大頭貼
+                  </Button>
+                  {pfp && (
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setPfpUrl(null)}>
+                      移除
+                    </Button>
+                  )}
+                </div>
+                {pfp !== me.pfp_url && <p className="text-xs text-muted-foreground">按「儲存」後生效</p>}
+              </div>
+              <input
+                ref={pfpInput}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) uploadPfp.mutate(file);
+                }}
+              />
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <LabeledInput id="lname" label="姓" defaultValue={me.lname} />
               <LabeledInput id="fname" label="名" defaultValue={me.fname} />
             </div>
             <LabeledInput id="displayName" label="顯示名稱" defaultValue={me.display_name} maxLength={50} />
             <LabeledInput id="telNo" label="電話" defaultValue={me.tel_no} maxLength={20} />
-            <LabeledInput id="pfpUrl" label="大頭貼網址（選填）" type="url" required={false} defaultValue={me.pfp_url ?? ""} maxLength={200} />
-            <Button type="submit" disabled={save.isPending}>
+            <Button type="submit" disabled={save.isPending || uploadPfp.isPending}>
               儲存
             </Button>
           </form>

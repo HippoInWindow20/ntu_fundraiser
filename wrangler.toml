@@ -8,7 +8,25 @@ compatibility_flags = ["nodejs_compat"]
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
 
+# Kept in sync with the dashboard's observability settings.
 [observability]
+enabled = true
+head_sampling_rate = 1
+redact_query_string = false
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = true
+persist = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 1
+persist = true
+
+# The dashboard snippet calls this "issue_detection"; wrangler 4.169 names it "issues".
+[observability.issues]
 enabled = true
 
 [[hyperdrive]]
@@ -21,6 +39,17 @@ localConnectionString = "postgres://ntufun:ntufun@127.0.0.1:54329/ntufun"
 [[previews.hyperdrive]]
 binding = "HYPERDRIVE"
 id = "f20d900899c14e25b4b15aab643edd89"
+
+# Uploaded images (fundraiser photos, avatars), served by GET /api/images/:key.
+# `wrangler dev` uses a local simulated bucket; create the real one with
+# `wrangler r2 bucket create ntu-fundraiser-images` before deploying.
+[[r2_buckets]]
+binding = "IMAGES"
+bucket_name = "ntu-fundraiser-images"
+
+[[previews.r2_buckets]]
+binding = "IMAGES"
+bucket_name = "ntu-fundraiser-images"
 
 [[durable_objects.bindings]]
 name = "EVENT_SINK"

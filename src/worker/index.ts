@@ -6,6 +6,7 @@ import { authMiddleware } from "./auth";
 import { dbMiddleware } from "./db";
 import { admin } from "./routes/admin";
 import { fundraisers } from "./routes/fundraisers";
+import { images, uploads } from "./routes/images";
 import { me } from "./routes/me";
 import { fundraiserPosts, posts } from "./routes/posts";
 import { register } from "./routes/register";
@@ -18,9 +19,11 @@ export { EventSink } from "./event-sink";
 const app = new Hono<AppEnv>().basePath("/api");
 
 app.use(logger());
-// PayUNi callbacks are authenticated by HashInfo, not by session, and need no auth instance.
+// PayUNi callbacks are authenticated by HashInfo, not by session, and images are public: neither
+// needs an auth instance (nor a session lookup per image).
+const NO_AUTH = ["/api/payuni/", "/api/images/"];
 app.use(dbMiddleware);
-app.use("*", async (c, next) => (c.req.path.startsWith("/api/payuni/") ? next() : authMiddleware(c, next)));
+app.use("*", async (c, next) => (NO_AUTH.some((p) => c.req.path.startsWith(p)) ? next() : authMiddleware(c, next)));
 
 // Accounts are created through /api/register only (no self-chosen password before the NTU
 // mailbox is proven), so better-auth's own sign-up endpoint is closed.
@@ -50,6 +53,8 @@ const routes = app
   .route("/", posts)
   .route("/wallet", wallet)
   .route("/payuni", payuni)
+  .route("/uploads", uploads)
+  .route("/images", images)
   .route("/admin", admin);
 
 app.onError((err, c) => {

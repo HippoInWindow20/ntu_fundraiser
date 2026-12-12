@@ -1,10 +1,13 @@
-import { Plus, Trash2, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { ImagePlus, Loader2, Plus, Star, Trash2, X } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { uploadImage } from "@/lib/api";
 import { MAX_TAGS, splitTags, TAG_MAX_LENGTH, TAG_SEPARATOR_RE } from "../../shared/validation";
 
 export interface FundraiserInput {
@@ -17,6 +20,8 @@ export interface FundraiserInput {
   tiers: { name: string; description: string; minAmount: number }[];
   tags: string[];
 }
+
+const MAX_IMAGES = 20;
 
 export const emptyFundraiser: FundraiserInput = {
   title: "",
@@ -51,6 +56,11 @@ export function FundraiserForm({
   const [tagDraft, setTagDraft] = useState("");
   const [tagError, setTagError] = useState(false);
   const set = <K extends keyof FundraiserInput>(k: K, val: FundraiserInput[K]) => setV((s) => ({ ...s, [k]: val }));
+  const fileInput = useRef<HTMLInputElement>(null);
+  const upload = useMutation({
+    mutationFn: (files: File[]) => Promise.all(files.map((f) => uploadImage(f, 1600))),
+    onSuccess: (urls) => setV((s) => ({ ...s, images: [...s.images, ...urls].slice(0, MAX_IMAGES) })),
+  });
 
   return (
     <form
@@ -69,7 +79,6 @@ export function FundraiserForm({
         onSubmit({
           ...v,
           tags,
-          images: v.images.map((u) => u.trim()).filter(Boolean),
           milestones: v.milestones.filter((m) => m.name.trim()),
           tiers: v.tiers.filter((t) => t.name.trim()),
         });
@@ -122,28 +131,63 @@ export function FundraiserForm({
       <Card>
         <CardHeader>
           <CardTitle>圖片</CardTitle>
-          <CardDescription>貼上圖片網址，第一張會作為封面（最多 20 張）。</CardDescription>
+          <CardDescription>第一張會作為封面（最多 {MAX_IMAGES} 張）。</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-2">
-          {v.images.map((url, i) => (
-            <div key={i} className="flex gap-2">
-              <Input
-                type="url"
-                value={url}
-                maxLength={200}
-                placeholder="https://…"
-                onChange={(e) => set("images", v.images.map((u, j) => (j === i ? e.target.value : u)))}
-              />
-              <Button type="button" variant="ghost" size="icon" onClick={() => set("images", v.images.filter((_, j) => j !== i))}>
-                <Trash2 />
-              </Button>
+        <CardContent className="space-y-3">
+          {v.images.length > 0 && (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {v.images.map((url, i) => (
+                <div key={url} className="relative overflow-hidden rounded-md border">
+                  <img src={url} alt="" className="aspect-[16/9] w-full object-cover" />
+                  {i === 0 && <Badge className="absolute top-1.5 left-1.5">封面</Badge>}
+                  <div className="absolute top-1.5 right-1.5 flex gap-1">
+                    {i > 0 && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="icon"
+                        className="size-7"
+                        title="設為封面"
+                        aria-label="設為封面"
+                        onClick={() => set("images", [url, ...v.images.filter((_, j) => j !== i)])}
+                      >
+                        <Star />
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="icon"
+                      className="size-7"
+                      title="移除"
+                      aria-label="移除圖片"
+                      onClick={() => set("images", v.images.filter((_, j) => j !== i))}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
-          {v.images.length < 20 && (
-            <Button type="button" variant="outline" size="sm" onClick={() => set("images", [...v.images, ""])}>
-              <Plus /> 新增圖片
+          )}
+          {v.images.length < MAX_IMAGES && (
+            <Button type="button" variant="outline" size="sm" disabled={upload.isPending} onClick={() => fileInput.current?.click()}>
+              {upload.isPending ? <Loader2 className="animate-spin" /> : <ImagePlus />}
+              {upload.isPending ? "上傳中…" : "新增圖片"}
             </Button>
           )}
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              const files = [...(e.target.files ?? [])].slice(0, MAX_IMAGES - v.images.length);
+              e.target.value = ""; // so picking the same file again still fires onChange
+              if (files.length) upload.mutate(files);
+            }}
+          />
         </CardContent>
       </Card>
 
@@ -167,7 +211,7 @@ export function FundraiserForm({
       />
 
       <div className="flex justify-end">
-        <Button type="submit" size="lg" disabled={pending}>
+        <Button type="submit" size="lg" disabled={pending || upload.isPending}>
           {submitLabel}
         </Button>
       </div>

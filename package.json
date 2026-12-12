@@ -17,7 +17,8 @@
     "race": "tsx scripts/race-donations.ts",
     "payuni:sim": "tsx scripts/payuni-sim.ts",
     "db:backup": "tsx scripts/backup.ts",
-    "db:benchmark": "tsx scripts/benchmark.ts"
+    "db:benchmark": "tsx scripts/benchmark.ts",
+    "images:seed": "tsx scripts/seed-images.ts"
   },
   "dependencies": {
     "@hono/zod-validator": "^0.9.1",

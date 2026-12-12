@@ -16,3 +16,6 @@ export const normalizeTag = (tag: string) => tag.trim().replace(/^#+/, "").trim(
 
 /** Splits "社團, #Music、音樂" into distinct normalized tags, dropping empty ones. */
 export const splitTags = (text: string) => [...new Set(text.split(TAG_SEPARATOR_RE).map(normalizeTag).filter(Boolean))];
+
+/** An image stored by POST /api/uploads (or the seed pool); external image URLs are not accepted. */
+export const IMAGE_URL_RE = /^\/api\/images\/[\w-]{1,64}$/;

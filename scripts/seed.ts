@@ -23,6 +23,7 @@ import { DATABASE_URL } from "./env.ts";
 import {
   COMMENTS, COMPETITIONS, DEPARTMENTS, FILL, POST_BODIES, POST_TITLES, REPLIES, REPORT_REASONS, TEMPLATES,
 } from "./seed-content.ts";
+import { avatarUrl, coverUrl } from "./seed-images.ts";
 
 const args = process.argv.slice(2);
 const SMALL = args.includes("--small");
@@ -158,7 +159,7 @@ while (users.length < CFG.users) {
     displayName: chance(0.7) ? `${lname}${fname}` : chance(0.5) ? fname : `${fname}${pick(["", "同學", "醬", "der"])}`,
     email: `${studentId}@ntu.edu.tw`,
     tel: mobile(),
-    pfp: chance(0.15) ? `https://i.pravatar.cc/150?u=ntufun-${users.length + 1}` : null,
+    pfp: chance(0.15) ? avatarUrl(users.length + 1) : null, // = the user's id
     role: "user",
     createdAt: Math.max(LAUNCH, semesters[0]!.start - between(0, 20) * DAY),
     semesters,
@@ -232,7 +233,8 @@ for (let id = 1; id <= CFG.fundraisers; id++) {
     staff,
     raised: 0,
     supporters: new Set(),
-    images: Array.from({ length: int(1, 4) }, (_, n) => `https://picsum.photos/seed/ntufun-${id}-${n + 1}/800/450`),
+    // The image pool in R2 (npm run images:seed), picked without drawing random numbers.
+    images: Array.from({ length: int(1, 4) }, (_, n) => coverUrl(id * 7 + n + 1)),
     // Every fundraiser has its category; about half also name the department, so tag searches can combine.
     tags: [template.category, ...(chance(0.5) ? [deptName.slice(0, 20)] : [])],
   });
