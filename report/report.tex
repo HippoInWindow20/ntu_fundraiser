@@ -3,7 +3,7 @@
 \usepackage{xeCJK}
 \setCJKmainfont{Noto Serif CJK TC}
  
-\usepackage[margin=2.5cm]{geometry}
+\usepackage[margin=0.7in]{geometry}
 \usepackage{amsmath}
 \usepackage{amssymb}
 \usepackage{amsthm}
@@ -220,15 +220,27 @@
     To minimize data redundancy and maintain a clear database structure,
     we examine the database through the lens of normalization.
 
-    The schema satisfies 1NF. 
-    The only multi-valued attribute in the schema is the \code{images} attribute under the relation \code{FUNDRAISER}.
-    The attribute is isolated into the relation \code{FUNDRAISER\_IMAGE},
-    resolving the violation.
+    A relation is in 1NF when every attribute is atomic:
+    each value is a single indivisible item, and the relation has no repeating group.
+    Images, tags, staff, milestones and tiers are multi-valued attributes of a fundraiser.
+    They are stored in \code{FUNDRAISER\_IMAGE}, \code{FUNDRAISER\_TAG}, \code{FUNDRAISER\_STAFF}, \code{MILESTONE} and \code{TIER},
+    so the schema is in 1NF.
 
-    2NF requires that the left-hand-side of all functional dependencies be a superkey.
-    3NF requires that no transitional dependencies exist.
-    4NF requires that independent attributes be put in distinct relations.
-    All are satisfied under the current schema.
+    A relation is in 2NF when it is in 1NF and no non-prime attribute is partially dependent on a candidate key.
+    A relation whose key is a single column meets this as soon as it is in 1NF.
+    Where the key is composite, each non-key attribute depends on the whole key.
+    A milestone's name and \code{goal\_amt}, for example, depend on both \code{fundraiser\_id} and \code{seq\_no}, not on either column alone.
+    There is no partial dependency, so the schema is in 2NF.
+
+    A relation is in 3NF when it is in 2NF and no non-prime attribute is transitively dependent on a candidate key.
+    A user's name and email, and a fundraiser's title, are stored once and referenced by foreign key.
+    They are not copied onto \code{DONATION}, \code{REPORT} or \code{POST},
+    so no non-prime attribute is determined by another non-prime attribute, and the schema is in 3NF.
+    It also meets BCNF, which requires that the determinant of every non-trivial functional dependency be a superkey.
+
+    A relation is in 4NF when it is in BCNF and, for every non-trivial multivalued dependency \(X \twoheadrightarrow Y\), \(X\) is a superkey.
+    Independent repeating facts about one fundraiser, such as its images and its tags, are kept in separate relations.
+    Each of those relations has a superkey for the fact it stores, so the schema is in 4NF.
 
     Derived attributes are introduced to reduce computation time for certain queries.
     For example, the \code{status} attribute in the relation \code{MILESTONE} and the \code{amount\_raised} attribute in the relation \code{FUNDRAISER}. 
@@ -257,19 +269,14 @@
     Users may sort the fundraisers by preset orders, filter by goal completion status, 
     filter by labels, or make manual queries.
 
-    Clicking on a fundraiser card brings the user to the fundraiser's page.
-    At the top are images uploaded by the fundraiser.
-    Below the images is the fundraiser title, organizer, creation date, and tags.
-    To the right of the images is a box showing the fundraiser's progress overview,
-    including the current total donation amount, the next milestone, a progress bar,
-    the number of supporters, the remaining time before the fundraiser end date,
-    and the donation button.
-    Below the overview is the organizer contact information, and the "Report Fundraiser" button.
-    Beneath the upper section are two blocks, placed next to each other.
-    The larger block on the left contains four tabs: description, posts, comments, and donation history.
-    Each post links to its own page, where users can also leave comments.
-    The smaller block on the right contains the fundraiser milestones and supporter levels.
-    Guest users will be prompted to log in before making donations, reports, or comments.
+    A fundraiser page shows the uploaded images, the title, the organizer, the creation date and the tags.
+    Beside them, a progress box shows the amount raised, the next milestone, a progress bar,
+    the number of supporters, the time remaining and the donation button,
+    followed by the organizer's contact details and a report button.
+    Below that are four tabs (description, posts, comments and donation history)
+    and, beside them, the milestones and supporter tiers.
+    Each post has its own page, which also accepts comments.
+    Guests are asked to log in before donating, reporting or commenting.
 
     \subsubsection{Account management}
 
@@ -280,7 +287,7 @@
     On submission, the user will be prompted for an OTP code sent to their mailbox.
     Entering the code completes account registration.
 
-    To log in, the user clicks on "Login", and inputs their their NTU email account.
+    To log in, the user clicks on "Login", and inputs their NTU email or student ID.
     On submission, the user will be prompted for an OTP code sent to their mailbox.
     Entering the code completes the login process.
 
@@ -292,19 +299,34 @@
 
     \subsubsection{Credit management}
 
-    Each account has its own credit balance.
-    For each created account, \num{1000} credits are automatically deposited each semester per policy.
-    Users may donate credits to fundraisers, top-up credits via PAYUNi, and view credit history.
+    The balance in the top bar opens the credit wallet, which is also listed in the profile menu.
+    Credits cannot be exchanged for cash.
+    At the start of each semester the university deposits \num{1000} credits for every active, verified student.
+    That deposit is recorded as a semester grant, separate from a card payment.
 
-    To donate to a fundraiser, the user goes to the target fundraiser page, and clicks on the "Support with credits" button.
-    The user will be presented with some preset amounts, and a text box to input custom amounts.
-    Clicking on confirm completes the donation.
+    To donate, the user opens a fundraiser and clicks "Support with credits".
+    The dialog shows the current balance, the preset amounts 50, 100, 200 and 500, and a field for any positive amount,
+    together with the supporter tiers the user's cumulative total would reach.
+    If the amount exceeds the balance, the dialog links to the wallet instead of accepting the donation.
+    Confirming spends the credits at once.
+    A donation cannot be refunded.
+    The page confirms the amount and names any milestone just reached,
+    and the fundraiser total refreshes for other viewers within a few seconds.
+    An ended fundraiser shows "Fundraiser ended" in place of the button.
 
-    To view donation history, the user clicks on their profile picture, and clicks on the "My donations" button.
+    The wallet has two lists.
+    Credit history shows every grant and donation, with the time, a description and the signed change in credits.
+    Top-up history shows each order: its number, the time, whether it is a semester grant or a card payment, the amount, and the status (pending, success or failed).
+    To buy credits the user chooses 100, 300, 500 or \num{1000}, or enters an amount from 10 to \num{50000}.
+    One New Taiwan dollar buys one credit.
+    "Proceed to payment" sends the browser to PayUNi.
+    On return, the page reports success, failure, or that the payment is still being confirmed.
+    The balance updates when the server accepts PayUNi's notification, and both lists refresh while the wallet stays open.
+
+    "My donations", in the profile menu, groups the user's donations by fundraiser.
+    Each group shows the total and the tier reached, and a table below lists every donation with its time, fundraiser and amount.
 
     \subsubsection{Fundraiser management}
-
-    On login, the user gains access to fundraiser management features.
 
     To start a fundraiser, the user clicks on their profile picture, and clicks on the "Start a fundraiser" option.
     The user will be presented with a form consisting of four sections.
@@ -399,64 +421,34 @@
 
     \subsubsection{Client}
 
-    The client is a single-page web application built with React.
-    It is compiled into static files, and runs entirely in the user's browser.
-    The client does not hold any data of its own;
-    every page fetches the data it needs from the server's API in JSON format,
-    and sends the user's actions back to the API.
-    Some pages are refreshed periodically.
-    For example, the fundraiser page fetches the latest donations every five seconds,
-    so that supporters viewing the same fundraiser see each other's donations.
+    The client is a React single-page application, compiled to static files and run in the browser.
+    It stores no data of its own: each page fetches JSON from the API and sends the user's actions back.
+    The fundraiser page refetches donations every five seconds, so two viewers see each other's donations.
 
     \subsubsection{Server}
 
-    The server is a Cloudflare Worker,
-    a serverless program that runs in Cloudflare's data centers close to the user.
-    The same Worker serves the static files of the client and the API under \code{/api}.
-    For each request, the server authenticates the user from the session cookie,
-    checks the user's permissions, validates the input,
-    and then runs the corresponding queries against the databases.
-    Users sign in without passwords:
-    a 6-digit code is sent to the user's NTU mailbox,
-    or a passkey registered on the user's device can be used.
-    The server also runs a scheduled job every night,
-    which closes fundraisers past their end date and updates the summary tables.
+    The server is a Cloudflare Worker running close to the user.
+    It serves both the static client and the API under \code{/api}.
+    Each request is authenticated from the session cookie, checked for permission, validated, and then run against the databases.
+    Sign-in uses a 6-digit code mailed to the NTU address, or a passkey on the user's device.
+    A nightly job closes fundraisers past their end date and refreshes the summary tables.
 
     \subsubsection{Databases and external services}
 
-    The relational database is PostgreSQL, hosted on Neon.
-    It stores all the entities described in the previous sections,
-    and every operation involving credits.
-    The server connects to it through Cloudflare Hyperdrive,
-    which keeps a pool of database connections,
-    since a serverless program cannot keep connections open between requests.
-
-    The NoSQL database is MongoDB, hosted on MongoDB Atlas.
-    It stores the users' browsing behavior, described in the next section.
-
-    Uploaded images are stored in Cloudflare R2, an object storage service.
-    The database stores only the image's address,
-    and images are served to the client through the server.
-
-    Credit top-ups are processed by PayUNi, a payment gateway.
-    The server creates an encrypted order and redirects the user to PayUNi's payment page.
-    After the payment, PayUNi notifies the server of the result,
-    and the server credits the user's account.
+    PostgreSQL on Neon holds the relational data, including every credit operation.
+    The Worker reaches it through Cloudflare Hyperdrive, which pools connections that a serverless process cannot keep open.
+    MongoDB on Atlas holds browsing events, described in the next section.
+    Images are stored in Cloudflare R2; the database keeps only the address, and the server delivers the files.
+    PayUNi processes card top-ups: the server builds an encrypted order, the user pays on PayUNi's page, and the callback credits the account.
 
     \subsection{NoSQL database}
 
-    Besides the relational database, the system uses MongoDB, a document database,
-    to record how users browse the platform.
-    Two kinds of events are recorded:
+    Besides the relational database, the system uses MongoDB to record browsing:
     every visit to a fundraiser page, and every search on the home page.
-    This data differs from the rest of the system in several ways.
-    It is generated in large volume, as every page view produces a record.
-    Records are only ever added, and are never modified.
-    The data is not part of any transaction,
-    and it is only read in aggregate for analysis.
-    The fields recorded also vary, such as search filters and where the visitor came from.
-    Storing it in the relational database would enlarge the tables and backups that the core functions depend on,
-    so we store it in a separate document database instead.
+    The records are numerous, append-only, never part of a transaction, and read only in aggregate,
+    and their fields vary (search filters, referrer).
+    Keeping them in PostgreSQL would enlarge the tables the core functions depend on,
+    so they go in a document database instead.
 
     \subsubsection{Collections}
 
@@ -1106,24 +1098,15 @@
     \subsection{Transaction management and concurrency control}
     \label{sec:transactions}
 
-    Every write that touches more than one row runs in a single transaction,
-    which is committed only if all of its statements succeed and rolled back otherwise,
-    so a request never leaves a partial change behind.
-    The donation (Q1 in Section~\ref{sec:queries}) is the most important example.
-    It deducts credits from the donor, inserts a \code{DONATION} row,
-    adds the credits to the fundraiser's \code{amount\_raised},
-    and marks the milestones the new total reaches,
-    so either all four changes happen or none of them does.
-    Concurrent donations are a risk:
-    if two donations by the same user (e.g.\ from a double click) both read the balance before either one writes it,
-    both see enough credits and the balance becomes negative,
-    and many users donating to one fundraiser at once could overwrite each other's update of \code{amount\_raised}.
-    To prevent this, the transaction first locks the donor's \code{USERS} row and then the \code{FUNDRAISER} row
-    with \code{SELECT ... FOR UPDATE}.
-    A second transaction that needs the same row waits until the first one commits,
-    and then reads the updated balance, so it is refused if the credits are no longer enough.
-    Every transaction that locks both rows locks the user first and the fundraiser second,
-    so two transactions never wait for each other in a deadlock.
+    Every write that touches more than one row runs in one transaction, committed only if every statement succeeds,
+    so a request never leaves a partial change.
+    The donation (Q1 in Section~\ref{sec:queries}) deducts the donor's credits, inserts a \code{DONATION},
+    adds the amount to \code{amount\_raised} and marks newly reached milestones: all four changes happen, or none do.
+    Two donations by the same user can both read the old balance and drive it negative,
+    and concurrent donations to one fundraiser can lose an update of \code{amount\_raised}.
+    The transaction therefore locks the donor's \code{USERS} row and then the \code{FUNDRAISER} row with \code{SELECT ... FOR UPDATE}.
+    The next transaction waits, then sees the new balance and is refused if the credits no longer cover the amount.
+    Locking the user before the fundraiser means the two locks cannot deadlock.
     We tested this by having two users each send 30 donations of 50 credits at the same time,
     with balances that only cover 20 each:
     exactly 40 donations succeeded and 20 were refused,
