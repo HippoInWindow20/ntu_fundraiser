@@ -26,6 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, post } from "@/lib/api";
 import { credits, date, dateTime, isEnded, num, remaining } from "@/lib/format";
 import { useMe } from "@/lib/hooks";
+import { cn } from "@/lib/utils";
 import type { Comment, FundraiserDetail, Post } from "@/lib/types";
 
 const LIVE_MS = 5_000;
@@ -242,9 +243,21 @@ function Gallery({ images, title }: { images: string[]; title: string }) {
     <div className="space-y-2">
       <img src={images[i]} alt={title} className="aspect-[16/9] w-full rounded-xl object-cover" />
       {images.length > 1 && (
-        <div className="flex gap-2 overflow-x-auto">
+        // The scroll container clips anything outside it, so pad it enough for the 2px selection ring
+        // (and the focus ring), and pull it back by the same amount so the thumbnails stay aligned.
+        <div className="-m-1 flex gap-2 overflow-x-auto p-1">
           {images.map((src, idx) => (
-            <button key={src + idx} onClick={() => setI(idx)} className={idx === i ? "ring-2 ring-primary rounded-md" : "opacity-70"}>
+            <button
+              key={src + idx}
+              type="button"
+              aria-label={`第 ${idx + 1} 張圖片`}
+              aria-current={idx === i || undefined}
+              onClick={() => setI(idx)}
+              className={cn(
+                "shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                idx === i ? "ring-2 ring-primary" : "opacity-70 hover:opacity-100",
+              )}
+            >
               <img src={src} alt="" className="h-14 w-24 rounded-md object-cover" />
             </button>
           ))}
