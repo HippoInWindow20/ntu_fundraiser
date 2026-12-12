@@ -1,5 +1,8 @@
 \documentclass[a4paper, 12pt]{article}
 
+\usepackage{xeCJK}
+\setCJKmainfont{Noto Serif CJK TC}
+ 
 \usepackage[margin=2.5cm]{geometry}
 \usepackage{amsmath}
 \usepackage{amssymb}
@@ -13,10 +16,17 @@
 \usepackage{tabularray}
 \UseTblrLibrary{amsmath, siunitx}
 
+\usepackage{listings}
+\lstset{
+    basicstyle=\small\ttfamily
+}
+
 \usepackage{tikz}
 
+\newcommand{\code}[1]{\lstinline|#1|}
+
 \author{Group 15\\b13705017 Chiu Chin-Yu,\\b13705045 Yeh Chang I,\\b13705053 Hsu Chin-Cheng}
-\title{\textbf{115-1 Database Management\\Term Project Proposal}}
+\title{\textbf{115-1 Database Management\\Term Project Report}}
 
 \begin{document}
     \maketitle
@@ -59,6 +69,9 @@
     they would be similar to the common crowdfunding platforms. 
 
 
+
+
+
     \section{System analysis}
     \subsection{Overview}
     The system user group consists of fundraiser organizers and supporters, 
@@ -98,7 +111,7 @@
         \item[Start fundraiser]
         User may start a new fundraiser.
         \item[Support fundraiser]
-        Users may support a fundraiser via expending credits.
+        User may support a fundraiser via expending credits.
     \end{description}
 
     \subsubsection{Fundraiser organizer}
@@ -144,9 +157,9 @@
     \end{description}
 
     \subsubsection{System administrator}
-    System administrators maintain the overall content on the platform. 
-    Including revoking user access, removing problematic fundraiser submission based on reports, 
-    as well as marking the \texttt{STATUS} column of the respective entities to filter data out from public access.
+    System administrators moderate the overall content on the platform. 
+    Permissions include revoking user access, removing problematic fundraiser submission based on reports, 
+    as well as marking the \code{STATUS} column of the respective entities to filter data out from public access.
 
 
 
@@ -157,40 +170,37 @@
 
     \subsection{ER Diagram}
     Figure \ref{fig:er-diagram} is the ER diagram of the system.
-    The center of our service is \texttt{USER}. 
-    Each \texttt{USER} can raise \texttt{FUNDRAISER}. 
-    Each Fundraiser can consist of multiple \texttt{MILESTONE}. 
+    The center of our service is \code{USER}. 
+    Each \code{USER} can start a \code{FUNDRAISER}. 
+    Each \code{FUNDRAISER} can consist of multiple \code{MILESTONE}. 
     Each milestone has a goal amount. 
-    A \texttt{FUNDRAISER} can set \texttt{TIER} for different donation amounts. 
-    A fundraiser can also have \texttt{POST} for status updates. 
-    Each \texttt{POST} (or under the main \texttt{FUNDRAISER} itself) can contain \texttt{COMMENT} (and replies to the comments). 
-    Multiple \texttt{USER} can manage the same \texttt{FUNDRAISER} with various privileges defined by the role attribute.
-    To make a \texttt{DONATION}, \texttt{USER} first \texttt{TOPUP} their account balance, 
-    and the \texttt{DONATION} deducts money from the account balance.
-    If a \texttt{FUNDRAISER} is suspected to be run in bad faith, 
-    \texttt{USER} can \texttt{REPORT} the fundraiser.
-
+    A \code{FUNDRAISER} can set \code{TIER} for different donation amounts. 
+    A fundraiser can also have \code{POST} for status updates. 
+    Each \code{POST} (or under the main \code{FUNDRAISER} itself) can contain \code{COMMENT} (and replies to the comments). 
+    Multiple \code{USER} can manage the same \code{FUNDRAISER} with various privileges defined by the role attribute.
+    To make a \code{DONATION}, \code{USER} first \code{TOPUP} their account balance, 
+    and the \code{DONATION} deducts credits from the account balance.
+    If a \code{FUNDRAISER} is suspected to be run in bad faith, 
+    \code{USER} can make a \code{REPORT} on the fundraiser.
     
-    \begin{landscape}
     \begin{figure}[htbp]
         \centering
         \includegraphics[width=\linewidth]{assets/er-diagram.pdf}
-        \caption{ER diagram of the database}
+        \caption{ER diagram of the database.}
         \label{fig:er-diagram}
     \end{figure}
-    \end{landscape}
 
     \subsection{Relational Database Schema}
     Figure \ref{fig:relational-schema} shows the relational database schema for the system.
-    The real entities of our relational database schema consists of a total of seven entities: \texttt{USER}, 
-    \texttt{FUNDRAISER}, \texttt{POST}, \texttt{COMMENT\_POST}, \texttt{COMMENT\_FUNDRAISER}, 
-    \texttt{DONATION} and \texttt{REPORT}.
+    The real entities of our relational database schema consists of a total of seven entities: \code{USER}, 
+    \code{FUNDRAISER}, \code{POST}, \code{COMMENT\_POST}, \code{COMMENT\_FUNDRAISER}, 
+    \code{DONATION} and \code{REPORT}.
     Some relations are created due to multi-value attributes. 
-    A \texttt{FUNDRAISER} can include multiple images in the relation \texttt{FUNDRAISER\_IMAGE}, 
-    and multiple users can manage the fundraiser with different access levels with \texttt{FUNDRAISER\_STAFF}. 
-    \texttt{MILESTONE} and \texttt{TIER} are extracted to separate entities due to being multi-valued. 
-    \texttt{TOPUP} is an independent transactional table that stores top-up records. 
-    \texttt{TRANSACTION\_EVENT} list the actual details and results that are returned from the payment processor,
+    A \code{FUNDRAISER} can include multiple images in the relation \code{FUNDRAISER\_IMAGE}, 
+    and multiple users can manage the fundraiser with different access levels with \code{FUNDRAISER\_STAFF}. 
+    \code{MILESTONE} and \code{TIER} are extracted to separate entities due to being multi-valued. 
+    \code{TOPUP} is an independent transactional table that stores top-up records. 
+    \code{TRANSACTION\_EVENT} list the actual details and results that are returned from the payment processor,
     from processing each transaction.
     This relation is not present in the ER diagram;
     rather, it is created for the purpose of interfacing with the payment processor.
@@ -211,8 +221,8 @@
     we examine the database through the lens of normalization.
 
     The schema satisfies 1NF. 
-    The only multi-valued attribute in the schema is the \texttt{images} attribute under the relation \texttt{FUNDRAISER}.
-    The attribute is isolated into the relation \texttt{FUNDRAISER\_IMAGE},
+    The only multi-valued attribute in the schema is the \code{images} attribute under the relation \code{FUNDRAISER}.
+    The attribute is isolated into the relation \code{FUNDRAISER\_IMAGE},
     resolving the violation.
 
     2NF requires that the left-hand-side of all functional dependencies be a superkey.
@@ -220,16 +230,96 @@
     4NF requires that independent attributes be put in distinct relations.
     All are satisfied under the current schema.
 
-    Certain derived attributes are introduced to reduce computation time for certain queries.
-    For example, the \texttt{status} attribute in the relation \texttt{MILESTONE} and the \texttt{amount\_raised} attribute in the relation \texttt{FUNDRAISER}. 
+    Derived attributes are introduced to reduce computation time for certain queries.
+    For example, the \code{status} attribute in the relation \code{MILESTONE} and the \code{amount\_raised} attribute in the relation \code{FUNDRAISER}. 
     Milestones depend on the total amount raised to determine if goals are reached,
     while the total amount raised itself is an element displayed on the user interface.
-    Calculating the total amount raised from the donation history for such frequent queries would be computational expensive,
+    Calculating the total amount raised from the donation history for frequent queries would be computational expensive,
     hence we introduce the derived attributes.
     The attributes would need to be maintained,
     and brings along synchronization issues and maintenance overhead.
     Though, considering the potential gains in efficiency,
     and that both are noncritical display elements,
     we judge that the pros outweigh the cons.
+
+    \subsection{Front-end interface}
+
+    The front-end interface is a single-page web app. 
+    Accessible actions are determined by user roles.
+
+    \subsection{Client-server architecture}
+
+    \subsection{NoSQL database}
+
+
+
+
+
+    \section{System implementation}
+
+    \subsection{Data overview}
+    \begin{itemize}
+        \item data counts
+        \item mock data generation
+    \end{itemize}
+
+    \subsection{Database queries}
+    \begin{itemize}
+        \item 10 features
+        \item at least 5 of them used for analysis
+        \item at least 1 of them involving nosql
+        \item include the conceptual SQL statements
+    \end{itemize}
+
+    \subsection{Query optimization: Insert query here}
+    \begin{itemize}
+        \item the most complicated query
+        \item analysis and optimization
+        \item indexing
+        \item efficiency gains
+    \end{itemize}
+
+    \subsection{Transaction management and concurrency control}
+
+
+
+
+    
+    \section{Task delegation}
+
+    Table \ref{tab:tasks} shows the tasks assigned to each group member.
+    \begin{table}
+        \centering
+        \begin{tblr}{colspec={cl}, rows={m}}
+            \hline[1pt]
+            Member & \SetCell{c}Tasks\\
+            \hline[.5pt]
+            Chiu Chin-Yu&{i make system}\\
+            \hline[.5pt, dotted]
+            Yeh Chang I &{i write report}\\
+            \hline[.5pt, dotted]
+            Tsu Chin-Cheng &{i make ui}\\
+            \hline[1pt]
+        \end{tblr}
+        \caption{Tasks assigned to group members.}
+        \label{tab:tasks}
+    \end{table}
+
+
+
+
+
+    \section{Reflections}
+
+    \subsection{Chiu Chin-Yu}
+    很有深度的感想
+
+    \subsection{Yeh Chang I}
+    i think time too little job too much.
+    ai agent do many things, i do very little things.
+    not understand what ai agent do, make me not happy.
+
+    \subsection{Hsu Chin-Cheng}
+    很有廣度的感想
 
 \end{document}
