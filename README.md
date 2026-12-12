@@ -30,7 +30,7 @@ docker compose exec -T postgres pg_restore -U ntufun -d ntufun --no-owner --clea
 docker compose exec -T mongo mongorestore --gzip --archive --drop < db/backup/mongo.archive.gz
 
 # B. 重新產生（約 30 秒；--small 為開發用小資料集）
-npm run db:migrate -- --only 001
+npm run db:migrate -- --only 001,003
 npm run db:seed
 npm run mongo:seed
 ```

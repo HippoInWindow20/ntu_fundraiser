@@ -11,6 +11,7 @@ export interface FundraiserSummary {
   cover_url: string | null;
   next_goal: number | null;
   top_goal: number | null;
+  tags: string[];
 }
 
 export interface Milestone {
@@ -47,6 +48,7 @@ export interface FundraiserDetail {
   status: "A" | "C" | "D";
   supporter_count: number;
   images: { seq_no: number; url: string }[];
+  tags: string[];
   milestones: Milestone[];
   tiers: Tier[];
   staff: StaffMember[];

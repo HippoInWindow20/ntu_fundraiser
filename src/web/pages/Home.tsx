@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { Search, Tag } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { FundraiserCard } from "@/components/FundraiserCard";
@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsTrigger, underlineTabsList, underlineTabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import type { FundraiserSummary } from "@/lib/types";
+import { splitTags } from "../../shared/validation";
 
 interface ListResponse {
   items: FundraiserSummary[];
@@ -21,11 +22,15 @@ interface ListResponse {
 export function Home() {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
+  const tags = splitTags(params.get("tags") ?? "").join(",");
   const status = params.get("status") ?? "active";
   const sort = params.get("sort") ?? "new";
   const page = Number(params.get("page") ?? 1);
   const [draft, setDraft] = useState(q);
   useEffect(() => setDraft(q), [q]);
+  const [tagDraft, setTagDraft] = useState(tags.replaceAll(",", ", "));
+  useEffect(() => setTagDraft(tags.replaceAll(",", ", ")), [tags]);
+  const searching = !!(q || tags);
 
   const update = (next: Record<string, string | null>) => {
     const p = new URLSearchParams(params);
@@ -35,15 +40,15 @@ export function Home() {
   };
 
   const list = useQuery({
-    queryKey: ["fundraisers", { q, status, sort, page }],
-    queryFn: () => api<ListResponse>(`/fundraisers?${new URLSearchParams({ q, status, sort, page: String(page) })}`),
+    queryKey: ["fundraisers", { q, tags, status, sort, page }],
+    queryFn: () => api<ListResponse>(`/fundraisers?${new URLSearchParams({ q, tags, status, sort, page: String(page) })}`),
     placeholderData: keepPreviousData,
   });
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1;
 
   return (
     <div className="space-y-6">
-      {!q && page === 1 && (
+      {!searching && page === 1 && (
         <section className="rounded-2xl bg-gradient-to-br from-primary/15 via-accent to-background px-6 py-10">
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">每個臺大人的夢想，都值得被支持</h1>
           <p className="mt-3 max-w-2xl text-muted-foreground">
@@ -53,17 +58,29 @@ export function Home() {
       )}
 
       <form
-        className="flex gap-2"
+        className="flex flex-col gap-2 sm:flex-row"
         onSubmit={(e) => {
           e.preventDefault();
-          update({ q: draft.trim() || null });
+          update({ q: draft.trim() || null, tags: splitTags(tagDraft).join(",") || null });
         }}
       >
         <div className="relative flex-1">
           <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="搜尋募資活動或團隊名稱" className="pl-9" />
         </div>
-        <Button type="submit">搜尋</Button>
+        <div className="flex gap-2">
+          <div className="relative flex-1 sm:w-64 sm:flex-none">
+            <Tag className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={tagDraft}
+              onChange={(e) => setTagDraft(e.target.value)}
+              placeholder="標籤，以逗號分隔"
+              aria-label="依標籤篩選（以逗號分隔，需符合全部標籤）"
+              className="pl-9"
+            />
+          </div>
+          <Button type="submit">搜尋</Button>
+        </div>
       </form>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -93,9 +110,11 @@ export function Home() {
         </Select>
       </div>
 
-      {q && list.data && (
+      {searching && list.data && (
         <p className="text-sm text-muted-foreground">
-          「{q}」共 {list.data.total} 筆結果
+          {q && `「${q}」`}
+          {tags && `${q ? "，" : ""}標籤 ${tags.split(",").map((t) => `#${t}`).join(" ")}`}
+          {" "}共 {list.data.total} 筆結果
         </p>
       )}
 
@@ -111,7 +130,7 @@ export function Home() {
             <FundraiserCard
               key={f.fundraiser_id}
               f={f}
-              linkSearch={q ? `?${new URLSearchParams({ src: "search", q })}` : "?src=home"}
+              linkSearch={searching ? `?${new URLSearchParams({ src: "search", q })}` : "?src=home"}
             />
           ))}
         </div>

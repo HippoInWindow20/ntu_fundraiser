@@ -1,10 +1,11 @@
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { MAX_TAGS, splitTags, TAG_MAX_LENGTH, TAG_SEPARATOR_RE } from "../../shared/validation";
 
 export interface FundraiserInput {
   title: string;
@@ -14,6 +15,7 @@ export interface FundraiserInput {
   images: string[];
   milestones: { name: string; description: string; goalAmt: number }[];
   tiers: { name: string; description: string; minAmount: number }[];
+  tags: string[];
 }
 
 export const emptyFundraiser: FundraiserInput = {
@@ -24,6 +26,7 @@ export const emptyFundraiser: FundraiserInput = {
   images: [],
   milestones: [{ name: "", description: "", goalAmt: 5000 }],
   tiers: [],
+  tags: [],
 };
 
 /** <input type="datetime-local"> works in local time; the API takes ISO with offset. */
@@ -45,6 +48,8 @@ export function FundraiserForm({
   onSubmit: (v: FundraiserInput) => void;
 }) {
   const [v, setV] = useState(initial);
+  const [tagDraft, setTagDraft] = useState("");
+  const [tagError, setTagError] = useState(false);
   const set = <K extends keyof FundraiserInput>(k: K, val: FundraiserInput[K]) => setV((s) => ({ ...s, [k]: val }));
 
   return (
@@ -52,8 +57,18 @@ export function FundraiserForm({
       className="space-y-6"
       onSubmit={(e) => {
         e.preventDefault();
+        // A tag still being typed counts too, so "音樂" + submit doesn't lose it.
+        const tags = splitTags([...v.tags, tagDraft].join(",")).slice(0, MAX_TAGS);
+        if (!tags.length) {
+          setTagError(true);
+          document.getElementById("tags")?.focus();
+          return;
+        }
+        setTagDraft("");
+        set("tags", tags);
         onSubmit({
           ...v,
+          tags,
           images: v.images.map((u) => u.trim()).filter(Boolean),
           milestones: v.milestones.filter((m) => m.name.trim()),
           tiers: v.tiers.filter((t) => t.name.trim()),
@@ -73,6 +88,24 @@ export function FundraiserForm({
           </Field>
           <Field label={`介紹（${v.description.length}/1000）`} id="description">
             <Textarea id="description" required rows={8} maxLength={1000} value={v.description} onChange={(e) => set("description", e.target.value)} />
+          </Field>
+          <Field label={`標籤（至少 1 個，最多 ${MAX_TAGS} 個）`} id="tags">
+            <TagInput
+              tags={v.tags}
+              draft={tagDraft}
+              invalid={tagError}
+              onDraftChange={(d) => {
+                setTagDraft(d);
+                setTagError(false);
+              }}
+              onChange={(tags) => {
+                set("tags", tags);
+                setTagError(false);
+              }}
+            />
+            <p className={tagError ? "text-sm text-destructive" : "text-xs text-muted-foreground"}>
+              {tagError ? "請至少新增一個標籤" : "輸入後按 Enter 或逗號新增，例：音樂、社團展演"}
+            </p>
           </Field>
           <Field label="截止時間（選填）" id="endsAt">
             <Input
@@ -138,6 +171,65 @@ export function FundraiserForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Chips for the current tags plus an input; Enter or a comma turns the typed text into tags. */
+function TagInput({
+  tags,
+  draft,
+  invalid,
+  onDraftChange,
+  onChange,
+}: {
+  tags: string[];
+  draft: string;
+  invalid: boolean;
+  onDraftChange: (draft: string) => void;
+  onChange: (tags: string[]) => void;
+}) {
+  const commit = (text: string) => {
+    const added = splitTags(text).map((t) => t.slice(0, TAG_MAX_LENGTH));
+    if (added.length) onChange(splitTags([...tags, ...added].join(",")).slice(0, MAX_TAGS));
+    onDraftChange("");
+  };
+  const full = tags.length >= MAX_TAGS;
+  return (
+    <div
+      aria-invalid={invalid || undefined}
+      className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-input px-2 py-1.5 shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30"
+    >
+      {tags.map((t) => (
+        <span key={t} className="inline-flex items-center gap-0.5 rounded-full bg-primary px-2.5 py-0.5 text-sm font-medium text-primary-foreground">
+          #{t}
+          <button
+            type="button"
+            aria-label={`移除標籤 ${t}`}
+            className="-mr-1 rounded-full p-0.5 hover:bg-black/10"
+            onClick={() => onChange(tags.filter((x) => x !== t))}
+          >
+            <X className="size-3.5" />
+          </button>
+        </span>
+      ))}
+      <input
+        id="tags"
+        value={draft}
+        disabled={full}
+        placeholder={full ? "已達標籤上限" : tags.length ? "" : "新增標籤"}
+        className="min-w-24 flex-1 bg-transparent py-0.5 text-base outline-none placeholder:text-muted-foreground md:text-sm"
+        onChange={(e) => (TAG_SEPARATOR_RE.test(e.target.value) ? commit(e.target.value) : onDraftChange(e.target.value))}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            commit(draft);
+          } else if (e.key === "Backspace" && !draft && tags.length) {
+            onChange(tags.slice(0, -1));
+          }
+        }}
+        onBlur={() => draft.trim() && commit(draft)}
+      />
+    </div>
   );
 }
 

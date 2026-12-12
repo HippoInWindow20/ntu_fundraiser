@@ -80,6 +80,19 @@ export function FundraiserPage() {
             <p className="mt-1 text-sm text-muted-foreground">
               由 <span className="font-medium text-foreground">{f.created_by}</span> 發起 · {date(f.created_at)}
             </p>
+            {f.tags.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {f.tags.map((t) => (
+                  <Link
+                    key={t}
+                    to={`/?${new URLSearchParams({ tags: t })}`}
+                    className="rounded-full bg-accent px-2.5 py-0.5 text-sm text-accent-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
+                  >
+                    #{t}
+                  </Link>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 

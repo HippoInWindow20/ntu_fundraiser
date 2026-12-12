@@ -82,6 +82,7 @@ export function ManageFundraiser() {
                 createdBy: f.created_by,
                 endsAt: f.ends_at,
                 images: f.images.map((i) => i.url),
+                tags: f.tags,
                 milestones: f.milestones.map((m) => ({ name: m.name, description: m.description, goalAmt: m.goal_amt })),
                 tiers: f.tiers.map((t) => ({ name: t.name, description: t.description, minAmount: t.min_amount })),
               }}
