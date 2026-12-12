@@ -708,8 +708,8 @@
 
     \subsubsection*{Q2. Browse and search fundraisers}
 
-    The home page lists open fundraisers, optionally filtered by a keyword and sorted by popularity
-    (Section~\ref{sec:optimization}).
+    The home page lists open fundraisers, optionally filtered by a keyword and sorted by popularity,
+    i.e.\ the number of donations in the last 30 days.
     The cover image and the next unreached milestone are fetched with scalar subqueries,
     and \code{COUNT(*) OVER ()} returns the total number of matches for pagination in the same query.
 
@@ -953,24 +953,20 @@
         ])
     \end{lstlisting}
 
-    Besides these, the dashboard also shows the donation time series and the supporter loyalty analysis,
-    which are discussed in Section~\ref{sec:optimization}.
+    Besides these, the dashboard also shows the donation time series,
+    which is discussed in Section~\ref{sec:optimization}.
 
-    \subsection{Query optimization: donation analytics}
+    \subsection{Query optimization: donation time series}
     \label{sec:optimization}
 
     \code{DONATION} is the only relation that grows into the millions:
     the mock dataset (Section~\ref{sec:data}) holds 3,092,760 donations,
     and the whole database is 571~MB, which has to fit in the 1~GB free plan of Neon.
-    The most complex queries in the system are the ones that aggregate this relation,
-    so we pick three of them:
-    the donation time series on the admin dashboard,
-    sorting fundraisers by popularity,
-    and the supporter loyalty analysis.
+    The most complex queries in the system are the analyses that aggregate this relation.
+    We pick the donation time series on the admin dashboard.
     All timings below are the median of 7 \code{EXPLAIN ANALYZE} runs on local PostgreSQL~17,
     produced by \code{npm run db:benchmark}.
 
-    \subsubsection{Donation time series}
 
     The admin dashboard charts the number and amount of donations per day or per week
     in a chosen period (by default the last 90 days), in Taiwan time.
@@ -1107,296 +1103,32 @@
     Since the rollup grows by only a few hundred rows a day,
     the query stays fast as the number of donations grows.
 
-    \subsubsection{Sorting fundraisers by popularity}
-
-    The fundraiser list can be sorted by popularity,
-    which is the number of donations each active fundraiser received in the last 30 days.
-    The first version computed it with a correlated subquery:
-
-    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
-        SELECT f.fundraiser_id, f.title
-        FROM fundraiser f
-        WHERE f.status = 'A' AND f.ends_at > now()
-        ORDER BY (SELECT COUNT(*) FROM donation d
-                  WHERE d.fundraiser_id = f.fundraiser_id AND d.status = 'S'
-                    AND d.created_at > now() - interval '30 days') DESC,
-                 f.fundraiser_id DESC
-        LIMIT 12;
-    \end{lstlisting}
-
-    The subquery runs once for every active fundraiser,
-    and without an index each run is a full scan of 3 million donations, so the query takes 10.8~seconds.
-    Even if only 12 rows are shown, every active fundraiser has to be counted before it can be sorted.
-    We rewrote it to aggregate the last 30 days once, and join the result:
-
-    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
-        SELECT f.fundraiser_id, f.title
-        FROM fundraiser f
-        LEFT JOIN (
-            SELECT fundraiser_id, COUNT(*) AS recent_donations
-            FROM donation
-            WHERE status = 'S' AND created_at > now() - interval '30 days'
-            GROUP BY fundraiser_id
-        ) r ON r.fundraiser_id = f.fundraiser_id
-        WHERE f.status = 'A' AND f.ends_at > now()
-        ORDER BY COALESCE(r.recent_donations, 0) DESC, f.fundraiser_id DESC
-        LIMIT 12;
-    \end{lstlisting}
-
-    The donations are now read once, and the plan becomes a single hash join.
-    With the composite index \code{donation(fundraiser\_id, created\_at)},
-    the correlated version also becomes fast (11.1~ms), since each subquery is now an index range scan,
-    but the join is still slightly faster (9.72~ms) and does not depend on the index (Table~\ref{tab:popular}).
-    We also tried computing it from \code{donation\_daily}, which took 10.4~ms.
-    The last 30 days (about 60,000 donations) are a small slice that the index already finds,
-    so the rollup brings no gain here, and the API uses the simpler join.
-
-    \begin{table}[htbp]
-        \centering
-        \begin{tblr}{colspec={lrr}, rows={m}}
-            \hline[1pt]
-            Version & Without indexes & With indexes\\
-            \hline[.5pt]
-            Correlated subquery & 10797~ms & 11.1~ms\\
-            Pre-aggregated join (used) & 110.6~ms & 9.72~ms\\
-            Rollup table & 46.0~ms & 10.4~ms\\
-            \hline[1pt]
-        \end{tblr}
-        \caption{Sorting fundraisers by popularity.}
-        \label{tab:popular}
-    \end{table}
-
-    \subsubsection{Supporter loyalty: an index that made a query slower}
-
-    This analysis counts how many different fundraisers each supporter has donated to,
-    and how many of them came back to the same fundraiser.
-    The first version used \code{COUNT(DISTINCT)}:
-
-    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
-        WITH per_user AS (
-            SELECT user_id, COUNT(DISTINCT fundraiser_id) AS fundraisers,
-                   COUNT(*) AS donations
-            FROM donation WHERE status = 'S'
-            GROUP BY user_id
-        )
-        SELECT CASE WHEN fundraisers >= 10 THEN '10+'
-                    ELSE fundraisers::text END AS fundraisers_supported,
-               COUNT(*) AS users, ROUND(AVG(donations), 1) AS avg_donations,
-               COUNT(*) FILTER (WHERE donations > fundraisers) AS repeat_donors
-        FROM per_user
-        GROUP BY 1 ORDER BY MIN(fundraisers);
-    \end{lstlisting}
-
-    It took 1.15~s without secondary indexes, and 4.0~s with them.
-    PostgreSQL evaluates \code{COUNT(DISTINCT)} by sorting each group,
-    so it needs its input ordered by \code{user\_id}.
-    Once \code{donation(user\_id, created\_at)} exists, the planner gets that order from the index,
-    and walks the whole index through all 3 million rows,
-    with a random access to the table for each row,
-    instead of a parallel sequential scan.
-    Raising \code{work\_mem} did not change the plan.
-
-    We rewrote the aggregation in two steps,
-    first per user and fundraiser, then per user, so that no ordering is needed:
-
-    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
-        WITH per_pair AS (
-            SELECT user_id, COUNT(*) AS donations
-            FROM donation WHERE status = 'S'
-            GROUP BY user_id, fundraiser_id
-        ),
-        per_user AS (
-            SELECT user_id, COUNT(*) AS fundraisers, SUM(donations) AS donations
-            FROM per_pair
-            GROUP BY user_id
-        )
-        SELECT ... FROM per_user GROUP BY 1 ORDER BY MIN(fundraisers);
-    \end{lstlisting}
-
-    Both \code{GROUP BY}s are done with hash aggregation over a parallel sequential scan.
-    The results are identical, and the query takes 1.6~s, 2.5 times faster than the regressed version.
-    Since it has to read every donation, it cannot get much faster without a rollup,
-    which is acceptable for an analysis run occasionally by administrators.
-    The lesson is that adding an index can change the plan of a query that does not even filter on it,
-    so the queries have to be measured again after every index.
-
-    \subsubsection{Summary}
-
-    Table~\ref{tab:optimization} summarizes the effect of the optimizations above,
-    together with the other secondary indexes (migration 002).
-    The composite \code{(foreign key, created\_at)} indexes make lookups for one user or one fundraiser
-    independent of the size of \code{DONATION},
-    and since they are ordered by time, the newest-first lists need no sorting either.
-
-    \begin{table}[htbp]
-        \centering
-        \begin{tblr}{colspec={lrrr}, rows={m}}
-            \hline[1pt]
-            Query & Before & After & Speed-up\\
-            \hline[.5pt]
-            Recent donations of a fundraiser & 41.0~ms & 0.03~ms & 1324$\times$\\
-            A user's total for one fundraiser & 41.0~ms & 0.08~ms & 500$\times$\\
-            Wallet history of a user & 60.7~ms & 0.12~ms & 519$\times$\\
-            Report hotspots & 1896~ms & 1.33~ms & 1423$\times$\\
-            \hline[.5pt, dotted]
-            Popularity sort (correlated $\to$ join + index) & 10797~ms & 9.72~ms & 1111$\times$\\
-            Time series, 90 days (raw $\to$ rollup) & 249.9~ms & 10.6~ms & 24$\times$\\
-            Time series, 180 days (raw $\to$ rollup) & 285.7~ms & 9.6~ms & 30$\times$\\
-            Supporter loyalty (regressed $\to$ two-step) & 4026~ms & 1603~ms & 2.5$\times$\\
-            \hline[.5pt, dotted]
-            Index on \texttt{donation(created\_at)} & 66.3~MB & 24~kB & \\
-            \hline[1pt]
-        \end{tblr}
-        \caption{Query times before and after optimization (3.09 million donations).}
-        \label{tab:optimization}
-    \end{table}
-
     \subsection{Transaction management and concurrency control}
     \label{sec:transactions}
 
-    Credits are money to our users:
-    a balance must never become negative,
-    and every credit must be accounted for exactly once,
-    in \code{account\_balance}, \code{amount\_raised} and the \code{DONATION} and \code{TOPUP} rows.
-    Every write that touches more than one row therefore runs in a single transaction,
-    through a helper that issues \code{BEGIN}, runs the statements, and \code{COMMIT}s,
-    or \code{ROLLBACK}s if any of them fails, so a request never leaves a partial change behind.
-    Transactions run at PostgreSQL's default isolation level, \textsc{read committed},
-    and the cases where concurrent transactions could interfere are handled explicitly with the techniques below.
-
-    \subsubsection{Pessimistic locking: donations}
-
-    Consider two donations by the same user that arrive at the same time,
-    e.g.\ from a double click or two browser tabs.
-    If both read the balance before either writes it,
-    both see enough credits, and the balance ends up negative.
-    Similarly, many users donating to the same fundraiser at once could each read the old
-    \code{amount\_raised} and overwrite each other's update (a lost update),
-    or mark the same milestone as reached twice.
-
-    The donation transaction (Q1 in Section~\ref{sec:queries}) prevents both
-    by locking the rows it depends on with \code{SELECT ... FOR UPDATE} before reading them:
-    first the donor's \code{USERS} row, then the \code{FUNDRAISER} row.
-    A second transaction that wants the same row waits until the first one commits,
-    and then reads the committed value,
-    so the second of two concurrent donations sees the reduced balance and is refused if it is no longer enough.
-    The balance and the total are updated with relative updates
-    (\code{amount\_raised = amount\_raised + \$amt}) under the lock,
-    and the milestone update only matches milestones that are still unreached (\code{status = 'F'}),
-    so each milestone is reached exactly once.
-
-    Locking two rows creates the risk of a deadlock:
-    if one transaction locked a user and then a fundraiser
-    while another locked the same fundraiser and then the same user, each would wait for the other forever.
-    We avoid this by always acquiring locks in the same order, user before fundraiser,
-    in every code path that locks both,
-    including account deletion, staff changes and the creation of fundraisers.
-    As a safety net, the transaction helper retries a transaction up to three times
-    if PostgreSQL aborts it with a deadlock (\code{40P01}) or serialization failure (\code{40001}).
-
-    We tested this with a script (\code{npm run race})
-    in which two users each send 30 donations of 50 credits to the same fundraiser at the same time,
-    with balances of 1,000 credits that only cover 20 donations each.
-    The result was exactly 40 successful and 20 refused donations,
+    Every write that touches more than one row runs in a single transaction,
+    which is committed only if all of its statements succeed and rolled back otherwise,
+    so a request never leaves a partial change behind.
+    The donation (Q1 in Section~\ref{sec:queries}) is the most important example.
+    It deducts credits from the donor, inserts a \code{DONATION} row,
+    adds the credits to the fundraiser's \code{amount\_raised},
+    and marks the milestones the new total reaches,
+    so either all four changes happen or none of them does.
+    Concurrent donations are a risk:
+    if two donations by the same user (e.g.\ from a double click) both read the balance before either one writes it,
+    both see enough credits and the balance becomes negative,
+    and many users donating to one fundraiser at once could overwrite each other's update of \code{amount\_raised}.
+    To prevent this, the transaction first locks the donor's \code{USERS} row and then the \code{FUNDRAISER} row
+    with \code{SELECT ... FOR UPDATE}.
+    A second transaction that needs the same row waits until the first one commits,
+    and then reads the updated balance, so it is refused if the credits are no longer enough.
+    Every transaction that locks both rows locks the user first and the fundraiser second,
+    so two transactions never wait for each other in a deadlock.
+    We tested this by having two users each send 30 donations of 50 credits at the same time,
+    with balances that only cover 20 each:
+    exactly 40 donations succeeded and 20 were refused,
     both balances ended at 0,
     and \code{amount\_raised} increased by exactly $40 \times 50 = 2{,}000$ credits.
-
-    \subsubsection{Idempotent updates: payment callbacks}
-
-    PayUNi reports the result of a payment through two callbacks, \emph{notify} and \emph{return},
-    which may arrive at the same time, more than once, or out of order
-    (e.g.\ a failure followed by a successful retry).
-    A naive handler would credit the user once per callback.
-    The callback transaction (Q3) locks the user and then the order row,
-    so callbacks for the same order are processed one at a time,
-    and every callback is recorded in \code{TRANSACTION\_EVENT}.
-    The credits are added only if the statement
-    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
-        UPDATE topup SET status = 'S'
-        WHERE order_id = $o AND status IN ('P', 'F') RETURNING order_id;
-    \end{lstlisting}
-    actually changes the row, i.e.\ only on the transition into \code{S}.
-    Repeated callbacks find the order already paid and change nothing,
-    and a failure report never changes a paid order back to failed.
-    This makes the handler idempotent:
-    processing the same callback any number of times has the same effect as processing it once.
-    A simulator (\code{npm run payuni:sim}) verifies this,
-    including replayed callbacks and callbacks with a tampered signature.
-
-    \subsubsection{Advisory locks: semester grants}
-
-    The semester grant (Q4) inserts a \code{TOPUP} for every student,
-    so there is no single row to lock that would stop two administrators from granting at the same time.
-    Instead, the transaction first takes a PostgreSQL advisory lock,
-    a lock on an application-defined key (\code{hashtext('semester\_grant')})
-    that is released automatically at commit.
-    A second grant waits for the first to commit,
-    then sees its \code{TOPUP} rows and refuses to grant again within 30 days.
-    The eligible users are also selected \code{FOR UPDATE},
-    so a grant waits for an account that is being deleted at the same moment,
-    and re-checks its status after the deletion commits.
-
-    \subsubsection{Optimistic concurrency: editing posts}
-
-    Locks only last as long as a transaction,
-    but a staff member may spend minutes editing a post in the browser.
-    If two staff members edit the same post, the later save would silently overwrite the earlier one.
-    Since conflicts are rare, we use optimistic concurrency control instead of locking:
-    the editor remembers the \code{last\_modified\_at} of the version it loaded,
-    and the update only applies if the post has not changed since:
-
-    \begin{lstlisting}[language=SQL, autogobble, breaklines=true]
-        UPDATE post SET title = $2, content = $3, last_modified_at = now()
-        WHERE post_id = $1 AND status = 'A' AND last_modified_at = $seen
-        RETURNING last_modified_at;
-    \end{lstlisting}
-
-    If no row is updated, the server answers with a conflict (HTTP 409),
-    and the editor loads the latest version while keeping the user's draft,
-    so overwriting the other change can only be a conscious second save.
-    Resolving reports works the same way:
-    \code{UPDATE report SET status = 'R' WHERE report\_id = \$1 AND status = 'A'}
-    succeeds for only one of two administrators handling the same report,
-    so a stale ``remove'' cannot take down a fundraiser that another administrator has already cleared.
-
-    \subsubsection{Other cases}
-
-    Table~\ref{tab:concurrency} summarizes other situations we identified,
-    and how each one is handled.
-
-    \begin{table}[htbp]
-        \centering
-        \begin{tblr}{width=\linewidth, colspec={X[l]X[l]}, rows={m}, row{1}={font=\bfseries}}
-            \hline[1pt]
-            Situation & Handling\\
-            \hline[.5pt]
-            The last administrator of a fundraiser is removed, or two administrators remove each other at once
-            & Staff changes lock the fundraiser row first,
-              then check that at least one administrator remains, in the same transaction.\\
-            \hline[.5pt, dotted]
-            A staff member's permission is revoked while their change is waiting for the lock
-            & Every staff write locks the fundraiser first, and checks the user's role under the lock.\\
-            \hline[.5pt, dotted]
-            An account is deleted while a payment for it is in progress
-            & Deletion and the payment callback both lock the user row first;
-              deletion is refused while an order from the last hour is pending or failed,
-              and a payment that still arrives for a deleted account is flagged for a refund instead of credited.\\
-            \hline[.5pt, dotted]
-            Two administrators of one fundraiser delete their accounts at once
-            & Deletion locks the user, then every fundraiser the user manages,
-              before checking that another active administrator exists.\\
-            \hline[.5pt, dotted]
-            The last platform administrators delete their accounts
-            & An advisory lock serializes administrator deletion, and the last one is refused.\\
-            \hline[.5pt, dotted]
-            An administrator action and its audit log entry
-            & The \texttt{admin\_log} row is written in the same transaction as the change,
-              so either both are saved or neither is.\\
-            \hline[1pt]
-        \end{tblr}
-        \caption{Other concurrency situations and how they are handled.}
-        \label{tab:concurrency}
-    \end{table}
 
 
 
