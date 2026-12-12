@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Coins, HandHeart, LayoutDashboard, LogOut, Megaphone, Plus, Settings, Shield } from "lucide-react";
-import { Link, NavLink, Outlet, useNavigate } from "react-router";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -20,6 +20,9 @@ export function Layout() {
   const { me, isPending } = useMe();
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const { pathname } = useLocation();
+  // The create button floats over every page except the ones that are already forms.
+  const showCreateFab = !!me && pathname !== "/fundraisers/new" && !pathname.endsWith("/manage");
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
     cn("text-sm font-medium transition-colors hover:text-foreground", isActive ? "text-foreground" : "text-muted-foreground");
@@ -45,11 +48,6 @@ export function Layout() {
           <div className="ml-auto flex items-center gap-2">
             {me ? (
               <>
-                <Button asChild size="sm" variant="outline" className="hidden sm:inline-flex">
-                  <Link to="/fundraisers/new">
-                    <Plus /> 發起募資
-                  </Link>
-                </Button>
                 <Button asChild size="sm" variant="ghost">
                   <Link to="/wallet" title="點數錢包">
                     <Coins className="text-primary" />
@@ -117,9 +115,18 @@ export function Layout() {
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+      <main className={cn("mx-auto w-full max-w-6xl flex-1 px-4 py-6", showCreateFab && "pb-28")}>
         <Outlet />
       </main>
+      {showCreateFab && (
+        <Link
+          to="/fundraisers/new"
+          className="fixed right-5 bottom-5 z-40 inline-flex h-14 items-center gap-2 rounded-full bg-primary px-6 text-base font-bold text-primary-foreground shadow-lg shadow-primary/30 transition hover:-translate-y-0.5 hover:bg-primary/90 hover:shadow-xl focus-visible:ring-4 focus-visible:ring-ring/50 focus-visible:outline-none sm:right-8 sm:bottom-8"
+        >
+          <Plus className="size-6" strokeWidth={2.5} />
+          發起募資
+        </Link>
+      )}
       <footer className="border-t py-6 text-center text-xs text-muted-foreground">
         © NTU FUN Team All Rights Reserved 2026.
       </footer>
