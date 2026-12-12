@@ -121,8 +121,7 @@ export function Layout() {
         <Outlet />
       </main>
       <footer className="border-t py-6 text-center text-xs text-muted-foreground">
-        <LayoutDashboard className="mr-1 inline size-3" />
-        NTU FUN · 115-1 資料庫管理 期末專案 Group 15
+        © NTU FUN Team All Rights Reserved 2026.
       </footer>
     </div>
   );
