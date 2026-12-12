@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import type { PoolClient as Client } from "pg";
 import { z } from "zod";
 import { withTx } from "../db";
+import { MAX_TAGS, normalizeTag, splitTags, TAG_MAX_LENGTH, TAG_SEPARATOR_RE } from "../../shared/validation";
 import type { AppEnv } from "../types";
 import { browserSession, fail, idParam, logEvent, requireStaff, requireUser, requireVisibleFundraiser, staffRole } from "../util";
 
@@ -14,6 +15,18 @@ const tierList = z
   .array(z.object({ name: z.string().min(1).max(100), description: z.string().max(500), minAmount: z.number().int().positive() }))
   .max(20);
 
+// Tags arrive as typed; they are normalized here, then must be non-empty, comma-free and distinct.
+const tagList = z
+  .array(
+    z
+      .string()
+      .transform(normalizeTag)
+      .pipe(z.string().min(1).max(TAG_MAX_LENGTH).refine((t) => !TAG_SEPARATOR_RE.test(t), "標籤不能包含逗號")),
+  )
+  .min(1, "至少需要一個標籤")
+  .max(MAX_TAGS)
+  .transform((tags) => [...new Set(tags)]);
+
 const fundraiserBody = z.object({
   title: z.string().trim().min(1).max(100),
   description: z.string().trim().min(1).max(1000),
@@ -22,10 +35,17 @@ const fundraiserBody = z.object({
   images: imageList,
   milestones: milestoneList,
   tiers: tierList,
+  tags: tagList,
 });
 
 const listQuery = z.object({
   q: z.string().trim().max(100).optional(),
+  // Comma-separated; a fundraiser must carry every listed tag.
+  tags: z
+    .string()
+    .max(300)
+    .optional()
+    .transform((t) => (t ? splitTags(t).slice(0, MAX_TAGS) : [])),
   status: z.enum(["active", "ended", "all"]).default("active"),
   sort: z.enum(["new", "popular", "ending", "raised"]).default("new"),
   page: z.coerce.number().int().min(1).default(1),
@@ -60,6 +80,11 @@ async function replaceImages(db: Client, fundraiserId: number, images: string[])
   }
 }
 
+async function replaceTags(db: Client, fundraiserId: number, tags: string[]) {
+  await db.query("DELETE FROM fundraiser_tag WHERE fundraiser_id = $1", [fundraiserId]);
+  await db.query("INSERT INTO fundraiser_tag (fundraiser_id, tag) SELECT $1, unnest($2::text[])", [fundraiserId, tags]);
+}
+
 async function replaceMilestones(db: Client, fundraiserId: number, list: z.infer<typeof milestoneList>) {
   await db.query("DELETE FROM milestone WHERE fundraiser_id = $1", [fundraiserId]);
   const sorted = [...list].sort((a, b) => a.goalAmt - b.goalAmt);
@@ -90,7 +115,7 @@ async function replaceTiers(db: Client, fundraiserId: number, list: z.infer<type
 
 export const fundraisers = new Hono<AppEnv>()
   .get("/", zValidator("query", listQuery), async (c) => {
-    const { q, status, sort, page, src } = c.req.valid("query");
+    const { q, tags, status, sort, page, src } = c.req.valid("query");
     const db = await c.var.db();
     const where = ["f.status <> 'D'"];
     const args: unknown[] = [];
@@ -100,12 +125,20 @@ export const fundraisers = new Hono<AppEnv>()
       args.push(`%${q}%`);
       where.push(`(f.title ILIKE $${args.length} OR f.created_by ILIKE $${args.length})`);
     }
+    if (tags.length) {
+      // Fundraisers that carry all of the tags: count the matching tags per fundraiser.
+      args.push(tags);
+      where.push(`f.fundraiser_id IN (
+        SELECT fundraiser_id FROM fundraiser_tag WHERE tag = ANY($${args.length}::text[])
+        GROUP BY fundraiser_id HAVING COUNT(*) = ${tags.length})`);
+    }
     args.push(PAGE_SIZE, (page - 1) * PAGE_SIZE);
     const { rows } = await db.query(
       `SELECT f.fundraiser_id, f.title, f.created_by, f.created_at, f.ends_at, f.amount_raised, f.status,
               (SELECT url FROM fundraiser_image i WHERE i.fundraiser_id = f.fundraiser_id ORDER BY seq_no LIMIT 1) AS cover_url,
               (SELECT MIN(goal_amt) FROM milestone m WHERE m.fundraiser_id = f.fundraiser_id AND m.status = 'F') AS next_goal,
               (SELECT MAX(goal_amt) FROM milestone m WHERE m.fundraiser_id = f.fundraiser_id) AS top_goal,
+              ARRAY(SELECT tag FROM fundraiser_tag t WHERE t.fundraiser_id = f.fundraiser_id ORDER BY tag) AS tags,
               COUNT(*) OVER () AS total
        FROM fundraiser f ${sort === "popular" ? POPULAR_JOIN : ""}
        WHERE ${where.join(" AND ")}
@@ -114,11 +147,11 @@ export const fundraisers = new Hono<AppEnv>()
       args,
     );
     const total = Number(rows[0]?.total ?? 0);
-    if (q) {
+    if (q || tags.length) {
       logEvent(c, {
         type: "search",
-        q,
-        filters: { status, sort, ...(src ? { src } : {}) },
+        q: q ?? "",
+        filters: { status, sort, ...(tags.length ? { tags: tags.join(",") } : {}), ...(src ? { src } : {}) },
         result_count: total,
         user_id: c.var.user?.id ?? null,
         session_id: browserSession(c),
@@ -146,6 +179,7 @@ export const fundraisers = new Hono<AppEnv>()
       await replaceImages(db, fid, body.images);
       await replaceMilestones(db, fid, body.milestones);
       await replaceTiers(db, fid, body.tiers);
+      await replaceTags(db, fid, body.tags);
       return fid;
     });
     return c.json({ fundraiserId: id }, 201);
@@ -162,8 +196,9 @@ export const fundraisers = new Hono<AppEnv>()
     );
     const f = rows[0];
     if (!f || (f.status === "D" && user?.role !== "admin")) return fail(404, "找不到募資活動");
-    const [images, milestones, tiers, staff, mine] = await Promise.all([
+    const [images, tags, milestones, tiers, staff, mine] = await Promise.all([
       db.query("SELECT seq_no, url FROM fundraiser_image WHERE fundraiser_id = $1 ORDER BY seq_no", [id]),
+      db.query<{ tag: string }>("SELECT tag FROM fundraiser_tag WHERE fundraiser_id = $1 ORDER BY tag", [id]),
       db.query("SELECT seq_no, name, description, goal_amt, status FROM milestone WHERE fundraiser_id = $1 ORDER BY seq_no", [id]),
       db.query("SELECT seq_no, name, description, min_amount FROM tier WHERE fundraiser_id = $1 ORDER BY seq_no", [id]),
       db.query(
@@ -201,6 +236,7 @@ export const fundraisers = new Hono<AppEnv>()
     return c.json({
       ...f,
       images: images.rows,
+      tags: tags.rows.map((t) => t.tag),
       milestones: milestones.rows,
       tiers: tiers.rows,
       staff: canManage ? staff.rows : staff.rows.map(({ student_id: _, ...s }) => s),
@@ -238,6 +274,7 @@ export const fundraisers = new Hono<AppEnv>()
         if (body.images) await replaceImages(db, id, body.images);
         if (body.milestones) await replaceMilestones(db, id, body.milestones);
         if (body.tiers) await replaceTiers(db, id, body.tiers);
+        if (body.tags) await replaceTags(db, id, body.tags);
       });
       return c.json({ ok: true });
     },

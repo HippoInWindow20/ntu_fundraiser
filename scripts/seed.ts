@@ -184,6 +184,7 @@ interface Fundraiser {
   raised: number;
   supporters: Set<number>;
   images: string[];
+  tags: string[];
 }
 
 const fundraisers: Fundraiser[] = [];
@@ -232,6 +233,8 @@ for (let id = 1; id <= CFG.fundraisers; id++) {
     raised: 0,
     supporters: new Set(),
     images: Array.from({ length: int(1, 4) }, (_, n) => `https://picsum.photos/seed/ntufun-${id}-${n + 1}/800/450`),
+    // Every fundraiser has its category; about half also name the department, so tag searches can combine.
+    tags: [template.category, ...(chance(0.5) ? [deptName.slice(0, 20)] : [])],
   });
 }
 
@@ -486,9 +489,9 @@ async function copy(client: pg.Client, table: string, columns: string[], rows: I
 
 const client = new pg.Client({ connectionString: DATABASE_URL });
 await client.connect();
-const exists = await client.query("SELECT to_regclass('public.users') AS t");
+const exists = await client.query("SELECT to_regclass('public.users') IS NOT NULL AND to_regclass('public.fundraiser_tag') IS NOT NULL AS t");
 if (!exists.rows[0].t) {
-  console.error("schema missing: run `npm run db:migrate -- --only 001` first");
+  console.error("schema missing: run `npm run db:migrate -- --only 001,003` first");
   process.exit(1);
 }
 
@@ -498,7 +501,7 @@ const passwordHash = await hashPassword(DEMO_PASSWORD);
 
 console.log("loading…");
 await client.query("BEGIN");
-await client.query(`TRUNCATE users, session, account, verification, fundraiser, fundraiser_image, fundraiser_staff, milestone, tier,
+await client.query(`TRUNCATE users, session, account, verification, fundraiser, fundraiser_image, fundraiser_tag, fundraiser_staff, milestone, tier,
                     post, comment_fundraiser, comment_post, report, topup, transaction_event, donation RESTART IDENTITY CASCADE`);
 // Load without secondary indexes (faster); they are recreated at the end unless --no-indexes.
 for (const name of secondaryIndexes) await client.query(`DROP INDEX IF EXISTS ${name}`);
@@ -513,6 +516,8 @@ await copy(client, "fundraiser", ["fundraiser_id", "title", "description", "crea
   fundraisers.map((f) => [f.id, f.title, f.description, f.createdBy, iso(f.createdAt), f.endsAt === null ? null : iso(f.endsAt), f.raised, f.status]));
 await copy(client, "fundraiser_image", ["fundraiser_id", "seq_no", "url"],
   fundraisers.flatMap((f) => f.images.map((url, i) => [f.id, i + 1, url])));
+await copy(client, "fundraiser_tag", ["fundraiser_id", "tag"],
+  fundraisers.flatMap((f) => [...new Set(f.tags)].map((tag) => [f.id, tag])));
 await copy(client, "fundraiser_staff", ["user_id", "fundraiser_id", "role"],
   fundraisers.flatMap((f) => f.staff.map((s) => [s.userId, f.id, s.role])));
 await copy(client, "milestone", ["fundraiser_id", "seq_no", "name", "description", "goal_amt", "status"],

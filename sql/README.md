@@ -18,6 +18,7 @@ top-up in status `F`, and a successful one credits the points once PayUNi's noti
 # Schema notes
 
 `001_schema.sql` implements the relational schema from the proposal (Figure 2 and Appendix 1).
+`003_fundraiser_tag.sql` adds fundraiser tags.
 `002_indexes.sql` holds the secondary indexes, kept separate so they can be benchmarked
 (`npm run db:benchmark`, results in `docs/benchmark.md`). `analytics/` holds the analysis queries
 that the admin dashboard runs.
@@ -42,6 +43,7 @@ The final report should be updated to match these changes.
 | `TOPUP.STATUS` | {S, F} | {P, S, F} | PayUNi confirms asynchronously, so an order is Pending until notify/return arrives |
 | `TOPUP` | — | `type` {P PayUNi payment, G semester grant} | the 1000-credit semester grant needs a record in the credit history |
 | Creator of a fundraiser | `CREATED_BY` | `created_by` stays the display name of the group/person; the creator is the first `fundraiser_staff` row with role `admin` | `CREATED_BY` is a name, not a user FK |
+| `FUNDRAISER_TAG` | — | new table (`fundraiser_id`, `tag`), PK on both, `003_fundraiser_tag.sql`; every fundraiser needs 1–10 tags of up to 20 characters | lets users filter fundraisers by topic; tags are stored normalized (no leading `#`, Latin letters lower-cased, no commas) so a filter is an equality match |
 | Referential triggers | everything `ON DELETE CASCADE` | see below | the course brief warns that cascading deletes destroy history |
 
 ### Delete behaviour
@@ -52,7 +54,7 @@ points at them from historical data is `ON DELETE RESTRICT`, so a stray `DELETE`
 taking donations with it. The affected tables are `donation`, `topup`, `transaction_event`, `report`,
 `post`, `comment_*`.
 
-`CASCADE` is kept only where the child rows have no meaning without the parent: `fundraiser_image`,
+`CASCADE` is kept only where the child rows have no meaning without the parent: `fundraiser_image`, `fundraiser_tag`,
 `fundraiser_staff`, `milestone`, `tier`, and better-auth's `session` / `account`.
 
 Deleting an account (`DELETE /api/me`) sets `status = 'D'` and clears personal data: the display name
