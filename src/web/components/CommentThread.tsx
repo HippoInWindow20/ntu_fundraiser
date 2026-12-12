@@ -85,7 +85,7 @@ function CommentItem({
   }
   return (
     <div className="flex flex-1 gap-3">
-      <UserAvatar name={c.display_name} />
+      <UserAvatar name={c.display_name} src={c.pfp_url} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
           <span className="font-medium">{c.display_name}</span>
