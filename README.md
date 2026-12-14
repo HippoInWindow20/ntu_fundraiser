@@ -13,6 +13,10 @@
 
 系統設計細節請見 [`sql/README.md`](sql/README.md)（資料表與提案的差異）、[`docs/implementation-notes.md`](docs/implementation-notes.md)（十個主要功能的 SQL、交易與併行控制、NoSQL 設計）與 [`docs/benchmark.md`](docs/benchmark.md)（索引效能比較）。
 
+## AI 使用聲明
+
+本專案實作部分使用 Claude AI 協作生成。
+
 ## 本機安裝與執行
 
 需要 Node.js 22 以上與 Docker（Docker Desktop 或 OrbStack）。
@@ -53,12 +57,12 @@ npm run dev                           # http://localhost:5173
 
 沒有密碼：在登入頁輸入 Email（或學號）並按「寄送驗證碼」，再輸入 6 位數驗證碼即可。本機開發時不會真的寄信，驗證碼會印在 `npm run dev` 的終端機（`[email] supporter@ntu.edu.tw · NTU FUN 驗證碼 123456`）。登入後可在「帳號設定」新增通行金鑰，之後不必收信就能登入。
 
-| 帳號 | 身分 |
-|---|---|
-| `admin@ntufun.tw` | 平台管理員（檢舉審核、使用者停權、學期點數發放、數據分析） |
-| `organizer@ntu.edu.tw` | 發起人，管理三個熱門募資活動 |
-| `supporter@ntu.edu.tw` | 一般學生，有剩餘點數可以贊助 |
-| `<學號>@ntu.edu.tw` | 其餘七萬名模擬學生（110-1 起入學或在學），例如 `b15408001@ntu.edu.tw` |
+| 帳號                   | 身分                                                                  |
+| ---------------------- | --------------------------------------------------------------------- |
+| `admin@ntufun.tw`      | 平台管理員（檢舉審核、使用者停權、學期點數發放、數據分析）            |
+| `organizer@ntu.edu.tw` | 發起人，管理三個熱門募資活動                                          |
+| `supporter@ntu.edu.tw` | 一般學生，有剩餘點數可以贊助                                          |
+| `<學號>@ntu.edu.tw`    | 其餘七萬名模擬學生（110-1 起入學或在學），例如 `b15408001@ntu.edu.tw` |
 
 註冊時只需填學號與基本資料：系統會把 6 位數驗證碼寄到「學號@ntu.edu.tw」，輸入驗證碼即完成註冊並登入（同時證明你擁有該臺大信箱），之後才能領取學期點數。驗證碼 5 分鐘內有效，最多輸入錯誤 3 次。
 
@@ -78,18 +82,18 @@ npm run dev                           # http://localhost:5173
 
 ## 常用指令
 
-| 指令 | 說明 |
-|---|---|
-| `npm run dev` | 開發伺服器（前端＋Worker） |
-| `npm run build` / `npm run typecheck` | 建置／型別檢查 |
-| `npm run db:migrate` | 套用 `sql/` 下尚未執行的 migration |
-| `npm run db:seed [-- --small] [-- --no-indexes]` | 產生 PostgreSQL 資料 |
-| `npm run mongo:seed` | 依 PostgreSQL 資料產生 MongoDB 行為紀錄（最近 180 天，與保留期限相同） |
-| `npm run db:benchmark` | 有／無索引的查詢效能比較，輸出 `docs/benchmark.md` |
-| `npm run db:backup` | 匯出 `db/backup/`（pg_dump＋mongodump） |
-| `npm run images:seed [-- --remote]` | 把範例圖片放進 R2（預設本機），並把資料庫中仍是外部網址的圖片改指向它們 |
-| `npm run race` | 併行贊助測試 |
-| `npm run payuni:sim` | PAYUNi 回呼模擬測試 |
+| 指令                                             | 說明                                                                    |
+| ------------------------------------------------ | ----------------------------------------------------------------------- |
+| `npm run dev`                                    | 開發伺服器（前端＋Worker）                                              |
+| `npm run build` / `npm run typecheck`            | 建置／型別檢查                                                          |
+| `npm run db:migrate`                             | 套用 `sql/` 下尚未執行的 migration                                      |
+| `npm run db:seed [-- --small] [-- --no-indexes]` | 產生 PostgreSQL 資料                                                    |
+| `npm run mongo:seed`                             | 依 PostgreSQL 資料產生 MongoDB 行為紀錄（最近 180 天，與保留期限相同）  |
+| `npm run db:benchmark`                           | 有／無索引的查詢效能比較，輸出 `docs/benchmark.md`                      |
+| `npm run db:backup`                              | 匯出 `db/backup/`（pg_dump＋mongodump）                                 |
+| `npm run images:seed [-- --remote]`              | 把範例圖片放進 R2（預設本機），並把資料庫中仍是外部網址的圖片改指向它們 |
+| `npm run race`                                   | 併行贊助測試                                                            |
+| `npm run payuni:sim`                             | PAYUNi 回呼模擬測試                                                     |
 
 ## 部署到 Cloudflare（Neon + MongoDB Atlas）
 
@@ -153,12 +157,12 @@ report/         計畫書與報告
 
 This system uses PAYUNi sandbox APIs. You may use the following card numbers to test it:
 
-| Card number | Brand | Result |
-|---|---|---|
-| `4147631000000001` | Visa | payment succeeds |
-| `3560511000000001` | JCB | payment succeeds |
-| `4147631000000002` | Visa | payment fails (simulated 3D Secure mismatch, authorisation cancelled) |
-| `3560511000000002` | JCB | payment fails (simulated 3D Secure mismatch, authorisation cancelled) |
+| Card number        | Brand | Result                                                                |
+| ------------------ | ----- | --------------------------------------------------------------------- |
+| `4147631000000001` | Visa  | payment succeeds                                                      |
+| `3560511000000001` | JCB   | payment succeeds                                                      |
+| `4147631000000002` | Visa  | payment fails (simulated 3D Secure mismatch, authorisation cancelled) |
+| `3560511000000002` | JCB   | payment fails (simulated 3D Secure mismatch, authorisation cancelled) |
 
 Any future expiry date (e.g. `12/28`) and any 3-digit CVC (e.g. `123`) are accepted. These cards only
 work in the sandbox (`sandbox-api.payuni.com.tw`). No real money is charged. A failed payment leaves the
